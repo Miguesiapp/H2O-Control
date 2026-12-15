@@ -194,12 +194,13 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
   };
 
   const [formData, setFormData] = useState({
-    containerType: 'BIDON', // 'BIDON' | 'POTE'
+    containerType: 'BIDON', // 'BIDON' | 'POTE' | 'CUNETE'
     presentation: '20',
     unitsProduced: '',
     brandBidon: 'H2O',
     brandPote: 'H2O',
     brandCaja: 'H2O CON LOGO',
+    useLabelOnCunete: false,
   });
 
   const [customMaterials, setCustomMaterials] = useState([]);
@@ -382,22 +383,24 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
   };
 
   const isPote = formData.containerType === 'POTE';
+  const isCunete = formData.containerType === 'CUNETE';
+  const isSolid = isPote || isCunete;
   const units = Number(formData.unitsProduced) || 0;
-  const presentation = Number(formData.presentation) || (isPote ? 5 : 20);
+  const presentation = isCunete ? 50 : (Number(formData.presentation) || (isPote ? 5 : 20));
   const litersToConsume = units * presentation;
   const remainingLiters = selectedLot ? (selectedLot.quantity - litersToConsume) : 0;
   const isOverdraft = selectedLot && remainingLiters < 0;
 
-  const isContainer = !isPote && presentation === 1000;
-  const canUseBox = !isContainer && (presentation === 5 || presentation === 1);
+  const isContainer = !isSolid && presentation === 1000;
+  const canUseBox = !isContainer && !isCunete && (presentation === 5 || presentation === 1);
   const appliesBox = canUseBox && formData.brandCaja !== 'SIN CAJAS';
   let requiredBoxes = 0;
   let boxFormat = '';
 
-  if (presentation === 5) {
+  if (canUseBox && presentation === 5) {
     requiredBoxes = Math.ceil(units / 4);
     boxFormat = 'x5';
-  } else if (presentation === 1) {
+  } else if (canUseBox && presentation === 1) {
     requiredBoxes = Math.ceil(units / 12);
     boxFormat = 'x1';
   }
@@ -412,11 +415,15 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
       setIsSubmitting(true);
 
       // Variables de Búsqueda Generalizada (Fuzzy)
-      let envaseStock = 0;
+      let envaseStock = Infinity;
       let fuzzyEnvase = null;
       let envaseNameLabel = '';
 
-      if (isPote) {
+      if (isCunete) {
+        // Cuñetes de 50 Kg salen en el mismo envase original de llegada (no consumen envase de insumos)
+        envaseStock = Infinity;
+        envaseNameLabel = 'Cuñetes 50Kg (Envase Original)';
+      } else if (isPote) {
         const poteKeywords = [`${presentation}KG`, `${presentation} KG`, `${presentation}KGS`, `${presentation} KGS`, `${presentation}K`];
         fuzzyEnvase = ['POTE', poteKeywords, formData.brandPote || 'H2O'];
         envaseNameLabel = `Potes ${presentation}Kg`;
@@ -438,6 +445,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
       const labelKeywords = getLabelKeywords(commercialName);
       const capacityKeywordsForLabel = getCapacityKeywords(presentation);
       const fuzzyEtiqueta = ['ETIQUETA', capacityKeywordsForLabel, labelKeywords];
+      const shouldUseLabel = !isContainer && (!isCunete || !!formData.useLabelOnCunete);
 
       if (isContainer) {
         if (units > selectedLot.quantity) {
@@ -447,13 +455,13 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         }
       } else {
         const cajaStock = appliesBox ? await checkTotalStock('STOCK_CENTRAL_INSUMOS', fuzzyCaja) : Infinity;
-        const etiquetaStock = await checkTotalStock('STOCK_CENTRAL_INSUMOS', fuzzyEtiqueta);
+        const etiquetaStock = shouldUseLabel ? await checkTotalStock('STOCK_CENTRAL_INSUMOS', fuzzyEtiqueta) : Infinity;
 
         const maxUnitsGranel = Math.floor(selectedLot.quantity / presentation);
 
         let maxUnitsCaja = Infinity;
-        if (presentation === 5) maxUnitsCaja = cajaStock * 4;
-        else if (presentation === 1) maxUnitsCaja = cajaStock * 12;
+        if (appliesBox && presentation === 5) maxUnitsCaja = cajaStock * 4;
+        else if (appliesBox && presentation === 1) maxUnitsCaja = cajaStock * 12;
 
         const maxPossibleUnits = Math.floor(Math.min(maxUnitsGranel, envaseStock, maxUnitsCaja, etiquetaStock));
 
@@ -461,9 +469,9 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
           setIsSubmitting(false);
 
           let limitReason = 'la Materia Prima disponible';
-          if (maxPossibleUnits === envaseStock) limitReason = `los ${envaseNameLabel} disponibles (${envaseStock})`;
-          else if (maxPossibleUnits === maxUnitsCaja) limitReason = `las Cajas disponibles (${cajaStock})`;
-          else if (maxPossibleUnits === etiquetaStock) limitReason = `las Etiquetas disponibles (${etiquetaStock})`;
+          if (!isCunete && maxPossibleUnits === envaseStock) limitReason = `los ${envaseNameLabel} disponibles (${envaseStock})`;
+          else if (appliesBox && maxPossibleUnits === maxUnitsCaja) limitReason = `las Cajas disponibles (${cajaStock})`;
+          else if (shouldUseLabel && maxPossibleUnits === etiquetaStock) limitReason = `las Etiquetas disponibles (${etiquetaStock})`;
 
           if (maxPossibleUnits > 0) {
             if (Platform.OS === 'web') {
@@ -482,9 +490,9 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
           } else {
             let missing = [];
             if (maxUnitsGranel <= 0) missing.push('Materia Prima');
-            if (envaseStock <= 0) missing.push(envaseNameLabel);
+            if (!isCunete && envaseStock <= 0) missing.push(envaseNameLabel);
             if (appliesBox && cajaStock <= 0) missing.push(`Cajas`);
-            if (etiquetaStock <= 0) missing.push(`Etiquetas (${baseLabelName})`);
+            if (shouldUseLabel && etiquetaStock <= 0) missing.push(`Etiquetas (${baseLabelName})`);
 
             Toast.show({ type: 'error', text1: 'Stock Insuficiente (0 Unidades)', text2: `Falta stock de: ${missing.join(', ')}` });
           }
@@ -494,6 +502,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
       const batchId = selectedLot.batchInternal;
       const itemName = selectedLot.itemName?.toUpperCase();
       const currentUser = auth.currentUser?.email || 'Sistema';
+      const sourceUnit = selectedLot.unit || (isSolid ? 'Kg' : 'Lts');
 
       // 1. DEDUCCIÓN AUTOMÁTICA DE LA MATERIA PRIMA
       await registerMovement(currentUser, 'CONSUMO_ENVASADO_DIRECTO', selectedLot.company || companyName, {
@@ -502,18 +511,20 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         quantity: -Math.abs(litersToConsume),
         stockType: selectedLot.stockType || 'MP',
         batchInternal: batchId,
-        unit: selectedLot.unit || (isPote ? 'Kg' : 'Lts')
+        unit: sourceUnit
       });
 
       if (!isContainer) {
-        // 2. DEDUCCIÓN DE ENVASE (BIDONES O POTES)
-        await registerMovement(currentUser, 'CONSUMO_INSUMO', 'STOCK_CENTRAL_INSUMOS', {
-          itemName: fuzzyEnvase,
-          quantity: -Math.abs(units),
-          stockType: 'INSUMOS',
-          batchInternal: batchId,
-          unit: 'Uds'
-        });
+        // 2. DEDUCCIÓN DE ENVASE (BIDONES O POTES; NO APLICA A CUÑETE ORIGINAL)
+        if (!isCunete && fuzzyEnvase) {
+          await registerMovement(currentUser, 'CONSUMO_INSUMO', 'STOCK_CENTRAL_INSUMOS', {
+            itemName: fuzzyEnvase,
+            quantity: -Math.abs(units),
+            stockType: 'INSUMOS',
+            batchInternal: batchId,
+            unit: 'Uds'
+          });
+        }
 
         // 3. DEDUCCIÓN DE INSUMOS CENTRALES (CAJAS) SI APLICA
         if (appliesBox && requiredBoxes > 0) {
@@ -526,38 +537,43 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
           });
         }
 
-        // 4. DEDUCCIÓN DE INSUMOS CENTRALES (ETIQUETAS)
-        await registerMovement(currentUser, 'CONSUMO_INSUMO', 'STOCK_CENTRAL_INSUMOS', {
-          itemName: fuzzyEtiqueta,
-          quantity: -Math.abs(units),
-          stockType: 'INSUMOS',
-          batchInternal: batchId,
-          unit: 'Uds'
-        });
-      } // fin isContainer
+        // 4. DEDUCCIÓN DE INSUMOS CENTRALES (ETIQUETAS) SI CORRESPONDE
+        if (shouldUseLabel) {
+          await registerMovement(currentUser, 'CONSUMO_INSUMO', 'STOCK_CENTRAL_INSUMOS', {
+            itemName: fuzzyEtiqueta,
+            quantity: -Math.abs(units),
+            stockType: 'INSUMOS',
+            batchInternal: batchId,
+            unit: 'Uds'
+          });
+        }
+      } // fin !isContainer
 
       const packagedItemName = isContainer
         ? `${commercialName.trim().toUpperCase()} - CONTENEDOR 1000L`
-        : isPote
-          ? `${commercialName.trim().toUpperCase()} - POTE ${presentation}KG`
-          : `${commercialName.trim().toUpperCase()} - ${presentation}L`;
+        : isCunete
+          ? `${commercialName.trim().toUpperCase()} - CUÑETE 50KG`
+          : isPote
+            ? `${commercialName.trim().toUpperCase()} - POTE ${presentation}KG`
+            : `${commercialName.trim().toUpperCase()} - ${presentation}L`;
 
-      // 4. CREA LA ORDEN EN MÁQUINA DE ESTADOS (Ticket ENVIADO)
+      // 5. CREA LA ORDEN EN MÁQUINA DE ESTADOS (Ticket ENVIADO)
       const orderData = {
         itemName: packagedItemName,
         rawMaterialName: itemName,
         commercialName: commercialName.trim().toUpperCase(),
         sourceCompany: selectedLot.company || companyName,
         sourceStockType: selectedLot.stockType || 'MP',
-        sourceUnit: selectedLot.unit || (isPote ? 'Kg' : 'Lts'),
+        sourceUnit: sourceUnit,
         quantity: units,
         litersConsumed: litersToConsume,
         presentation: isContainer ? 1000 : presentation,
-        containerType: isPote ? 'POTE' : 'BIDON',
-        brandBidon: isPote ? (formData.brandPote || 'H2O') : formData.brandBidon,
+        containerType: isCunete ? 'CUNETE' : (isPote ? 'POTE' : 'BIDON'),
+        brandBidon: isCunete ? 'CUÑETE ORIGINAL' : (isPote ? (formData.brandPote || 'H2O') : formData.brandBidon),
         brandPote: isPote ? (formData.brandPote || 'H2O') : null,
         brandCaja: appliesBox ? formData.brandCaja : null,
         requiredBoxes: appliesBox ? requiredBoxes : 0,
+        usesLabel: shouldUseLabel,
         batchInternal: batchId,
         batchProvider: selectedLot.loteProveedor || selectedLot.batchProvider || 'S/D',
         expiryDate: selectedLot.expiryDate || 'S/V',
@@ -567,28 +583,35 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
 
       await createOrder('OEM', orderData, currentUser);
 
-      Alert.alert(
-        "Orden Emitida",
-        `Se ha enviado a la cola de Envasado Directo.\n\nSe reservaron:\n- ${litersToConsume} ${selectedLot.unit || (isPote ? 'Kg' : 'Lts')} de MP\n- ${units} ${isPote ? `Potes (${formData.brandPote || 'H2O'})` : `Bidones (${formData.brandBidon})`}\n${appliesBox ? `- ${requiredBoxes} Cajas (${formData.brandCaja})\n` : ''}- ${units} Etiquetas (${baseLabelName})`,
-        [{
-          text: "Entendido", onPress: () => {
-            setViewMode('LIST');
-            setSelectedLot(null);
-            setCommercialName('');
-            setFormData({
-              containerType: 'BIDON',
-              presentation: '20',
-              unitsProduced: '',
-              brandBidon: 'H2O',
-              brandPote: 'H2O',
-              brandCaja: 'H2O CON LOGO',
-            });
-          }
-        }]
-      );
+      const containerSummary = isCunete
+        ? `${units} Cuñetes 50Kg (${litersToConsume} ${sourceUnit} de MP)`
+        : isPote
+          ? `${units} Potes ${presentation}Kg (${litersToConsume} ${sourceUnit} de MP)`
+          : `${units} Bidones ${presentation}L (${litersToConsume} ${sourceUnit} de MP)`;
+
+      Toast.show({
+        type: 'success',
+        text1: 'OED Emitida con Éxito',
+        text2: `Reservado: ${containerSummary}.`,
+        visibilityTime: 4000,
+      });
+
+      setViewMode('LIST');
+      setSelectedLot(null);
+      setSelectedRawMaterial('');
+      setCommercialName('');
+      setFormData({
+        containerType: 'BIDON',
+        presentation: '20',
+        unitsProduced: '',
+        brandBidon: 'H2O',
+        brandPote: 'H2O',
+        brandCaja: 'H2O CON LOGO',
+        useLabelOnCunete: false,
+      });
     } catch (error) {
       console.error(error);
-      Alert.alert("Error del Sistema", "No se pudo emitir la orden de envasado.");
+      Toast.show({ type: 'error', text1: 'Error del Sistema', text2: 'No se pudo emitir la orden de envasado directo.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -603,9 +626,9 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
       setProcessingOrder(true);
       const currentUser = auth.currentUser?.email || 'Sistema';
       await updateOrderStatus(selectedOrder.id, 'EN_PROCESO', currentUser);
-      Alert.alert("Orden Aceptada", "El envasado ha comenzado.");
+      Toast.show({ type: 'info', text1: 'Orden Aceptada', text2: 'El envasado directo ha comenzado.' });
     } catch (error) {
-      Alert.alert("Error", "No se pudo aceptar la orden.");
+      Toast.show({ type: 'error', text1: 'Error', text2: 'No se pudo aceptar la orden.' });
     } finally {
       setProcessingOrder(false);
     }
@@ -633,10 +656,10 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         expiryDate: orderData.expiryDate
       });
 
-      Alert.alert("Orden Finalizada", "El producto terminado ha sido ingresado al stock.");
+      Toast.show({ type: 'success', text1: 'Orden Finalizada', text2: 'El producto terminado ha sido ingresado al stock.' });
       setOrderModalVisible(false);
     } catch (error) {
-      Alert.alert("Error", "No se pudo finalizar la orden.");
+      Toast.show({ type: 'error', text1: 'Error', text2: 'No se pudo finalizar la orden.' });
     } finally {
       setProcessingOrder(false);
     }
@@ -654,49 +677,53 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         const isContainer = orderData.presentation === 1000;
 
         const isPoteOrder = orderData.containerType === 'POTE' || orderData.itemName?.includes('POTE');
+        const isCuneteOrder = orderData.containerType === 'CUNETE' || orderData.itemName?.includes('CUÑETE') || orderData.itemName?.includes('CUNETE');
+        const isSolidOrder = isPoteOrder || isCuneteOrder;
 
         // 1. Devolver Líquido / Materia Prima
         await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', orderData.sourceCompany || (orderData.sourceStockType === 'GRANEL' ? (orderData.company || companyName) : 'STOCK_CENTRAL_MP'), {
           itemName: orderData.rawMaterialName || orderData.commercialName || orderData.itemName.split(' - ')[0],
-          quantity: Math.abs(orderData.litersConsumed || (orderData.quantity * (orderData.presentation || 20))),
+          quantity: Math.abs(orderData.litersConsumed || (orderData.quantity * (orderData.presentation || (isCuneteOrder ? 50 : 20)))),
           stockType: orderData.sourceStockType || 'MP',
           batchInternal: batchId,
           batchProvider: orderData.batchProvider || 'S/D',
           expiryDate: orderData.expiryDate || 'S/V',
           status: 'APTO',
-          unit: orderData.sourceUnit || (isPoteOrder ? 'Kg' : 'Lts'),
+          unit: orderData.sourceUnit || (isSolidOrder ? 'Kg' : 'Lts'),
           details: 'OEM Rechazada - Devolución de Materia Prima'
         });
 
         if (!isContainer) {
-          const presentation = orderData.presentation || (isPoteOrder ? 5 : 20);
+          const presentation = orderData.presentation || (isCuneteOrder ? 50 : (isPoteOrder ? 5 : 20));
 
-          if (isPoteOrder) {
-            const poteKeywords = [`${presentation}KG`, `${presentation} KG`, `${presentation}KGS`, `${presentation} KGS`, `${presentation}K`];
-            const brandPote = orderData.brandPote || orderData.brandBidon || 'H2O';
-            const fuzzyPote = ['POTE', poteKeywords, brandPote];
-            await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
-              itemName: fuzzyPote,
-              fallbackName: `POTE ${presentation}KG ${brandPote}`,
-              quantity: Math.abs(orderData.quantity),
-              stockType: 'INSUMOS',
-              batchInternal: batchId,
-              unit: 'Uds',
-              details: 'OEM Rechazada - Devolución Potes'
-            });
-          } else {
-            const capacityKeywords = getCapacityKeywords(presentation);
-            const brandBidon = orderData.brandBidon || 'H2O';
-            const fuzzyBidon = ['BIDON', capacityKeywords, brandBidon];
-            await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
-              itemName: fuzzyBidon,
-              fallbackName: `BIDON ${presentation}L ${brandBidon}`,
-              quantity: Math.abs(orderData.quantity),
-              stockType: 'INSUMOS',
-              batchInternal: batchId,
-              unit: 'Uds',
-              details: 'OEM Rechazada - Devolución Bidones'
-            });
+          if (!isCuneteOrder) {
+            if (isPoteOrder) {
+              const poteKeywords = [`${presentation}KG`, `${presentation} KG`, `${presentation}KGS`, `${presentation} KGS`, `${presentation}K`];
+              const brandPote = orderData.brandPote || orderData.brandBidon || 'H2O';
+              const fuzzyPote = ['POTE', poteKeywords, brandPote];
+              await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
+                itemName: fuzzyPote,
+                fallbackName: `POTE ${presentation}KG ${brandPote}`,
+                quantity: Math.abs(orderData.quantity),
+                stockType: 'INSUMOS',
+                batchInternal: batchId,
+                unit: 'Uds',
+                details: 'OEM Rechazada - Devolución Potes'
+              });
+            } else {
+              const capacityKeywords = getCapacityKeywords(presentation);
+              const brandBidon = orderData.brandBidon || 'H2O';
+              const fuzzyBidon = ['BIDON', capacityKeywords, brandBidon];
+              await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
+                itemName: fuzzyBidon,
+                fallbackName: `BIDON ${presentation}L ${brandBidon}`,
+                quantity: Math.abs(orderData.quantity),
+                stockType: 'INSUMOS',
+                batchInternal: batchId,
+                unit: 'Uds',
+                details: 'OEM Rechazada - Devolución Bidones'
+              });
+            }
           }
 
           const boxFormat = presentation === 5 ? 'x5' : 'x1';
@@ -711,7 +738,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
           const fuzzyEtiqueta = ['ETIQUETA', capacityKeywordsForLabel, labelKeywords];
 
           // 3. Devolver Cajas si correspondía
-          if (orderData.requiredBoxes > 0 && fuzzyCaja) {
+          if (!isCuneteOrder && orderData.requiredBoxes > 0 && fuzzyCaja) {
             await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
               itemName: fuzzyCaja,
               fallbackName: `CAJA ${boxFormat} ${orderData.brandCaja}`,
@@ -723,29 +750,33 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
             });
           }
 
-          // 4. Devolver Etiquetas
-          await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
-            itemName: fuzzyEtiqueta,
-            fallbackName: `ETIQUETA ${presentation}${isPoteOrder ? 'KG' : 'L'} ${commName}`,
-            quantity: Math.abs(orderData.quantity),
-            stockType: 'INSUMOS',
-            batchInternal: batchId,
-            unit: 'Uds',
-            details: 'OEM Rechazada - Devolución Etiquetas'
-          });
+          // 4. Devolver Etiquetas (para cuñete solo si se habían descontado)
+          const hadLabels = !isCuneteOrder || orderData.usesLabel === true;
+          if (hadLabels) {
+            await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
+              itemName: fuzzyEtiqueta,
+              fallbackName: `ETIQUETA ${presentation}${isSolidOrder ? 'KG' : 'L'} ${commName}`,
+              quantity: Math.abs(orderData.quantity),
+              stockType: 'INSUMOS',
+              batchInternal: batchId,
+              unit: 'Uds',
+              details: 'OEM Rechazada - Devolución Etiquetas'
+            });
+          }
         }
 
         // 5. Actualizar Ticket a RECHAZADO
         await updateOrderStatus(selectedOrder.id, 'RECHAZADO', currentUser);
 
-        Alert.alert(
-          "OEM Rechazada",
-          `La orden fue rechazada y se devolvieron los insumos y la materia prima al stock.`
-        );
+        Toast.show({
+          type: 'info',
+          text1: 'OED Rechazada',
+          text2: 'Se devolvieron la materia prima y los insumos reservados al stock.'
+        });
         setOrderModalVisible(false);
       } catch (error) {
         console.error("Error al rechazar OEM:", error);
-        Alert.alert("Error", "No se pudo rechazar la orden de envasado directo.");
+        Toast.show({ type: 'error', text1: 'Error', text2: 'No se pudo rechazar la orden de envasado directo.' });
       } finally {
         setProcessingOrder(false);
       }
@@ -856,7 +887,17 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                     </View>
                   </View>
                   <Text style={styles.orderCardSub}>Lote: {item.data.batchInternal}</Text>
-                  <Text style={styles.orderCardSub}>Cantidad: <Text style={{ fontWeight: '700', color: '#0f172a' }}>{item.data.quantity} Bidones ({item.data.presentation}L)</Text></Text>
+                  <Text style={styles.orderCardSub}>
+                    Cantidad: <Text style={{ fontWeight: '700', color: '#0f172a' }}>
+                      {item.data.quantity} {
+                        (item.data.containerType === 'CUNETE' || (item.data.itemName || '').includes('CUÑETE'))
+                          ? `Cuñetes (${item.data.presentation || 50}Kg)`
+                          : (item.data.containerType === 'POTE' || (item.data.itemName || '').includes('POTE'))
+                            ? `Potes (${item.data.presentation}Kg)`
+                            : `Bidones (${item.data.presentation}L)`
+                      }
+                    </Text>
+                  </Text>
                 </TouchableOpacity>
               )}
             />
@@ -982,9 +1023,46 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                     <PackageOpen color={formData.containerType === 'POTE' ? '#fff' : '#64748b'} size={14} style={{ marginRight: 4 }} />
                     <Text style={[styles.chipText, formData.containerType === 'POTE' && styles.chipTextActive]}>Pote (Cloros / Sólidos)</Text>
                   </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[styles.chip, formData.containerType === 'CUNETE' && styles.chipActive]}
+                    onPress={() => setFormData({ ...formData, containerType: 'CUNETE', presentation: '50', useLabelOnCunete: false })}
+                  >
+                    <Container color={formData.containerType === 'CUNETE' ? '#fff' : '#64748b'} size={14} style={{ marginRight: 4 }} />
+                    <Text style={[styles.chipText, formData.containerType === 'CUNETE' && styles.chipTextActive]}>Cuñete (50 Kg)</Text>
+                  </TouchableOpacity>
                 </View>
 
-                {formData.containerType === 'POTE' ? (
+                {formData.containerType === 'CUNETE' ? (
+                  <>
+                    <View style={{ backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 12, padding: 12, marginBottom: 14 }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e40af', marginBottom: 4 }}>
+                        Cuñete Original de 50 Kg
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#334155', lineHeight: 17 }}>
+                        El producto sale en el mismo cuñete de 50 Kg en el que llega la materia prima (ej. Shock / Slow). No descuenta bidones, potes ni cajas de insumos.
+                      </Text>
+                    </View>
+
+                    <Text style={styles.label}>Etiquetas 50 Kg (Opcional)</Text>
+                    <View style={styles.chipRow}>
+                      <TouchableOpacity
+                        style={[styles.chip, !formData.useLabelOnCunete && styles.chipActive]}
+                        onPress={() => setFormData({ ...formData, useLabelOnCunete: false })}
+                      >
+                        <Tag color={!formData.useLabelOnCunete ? '#fff' : '#64748b'} size={14} style={{ marginRight: 4 }} />
+                        <Text style={[styles.chipText, !formData.useLabelOnCunete && styles.chipTextActive]}>Sin descontar etiqueta</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.chip, formData.useLabelOnCunete && styles.chipActive]}
+                        onPress={() => setFormData({ ...formData, useLabelOnCunete: true })}
+                      >
+                        <Tag color={formData.useLabelOnCunete ? '#fff' : '#64748b'} size={14} style={{ marginRight: 4 }} />
+                        <Text style={[styles.chipText, formData.useLabelOnCunete && styles.chipTextActive]}>Descontar Etiqueta 50Kg</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </>
+                ) : formData.containerType === 'POTE' ? (
                   <>
                     <Text style={styles.label}>Capacidad del Pote</Text>
                     <View style={styles.chipRow}>
@@ -1051,12 +1129,14 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                 )}
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.label}>Unidades ({formData.containerType === 'POTE' ? 'Potes' : 'Bidones'}) a Envasar</Text>
+                  <Text style={styles.label}>
+                    Unidades ({isCunete ? 'Cuñetes de 50Kg' : (isPote ? 'Potes' : 'Bidones')}) a Envasar
+                  </Text>
                   <View style={styles.inputWrapper}>
                     <Container color="#94a3b8" size={20} style={styles.inputIcon} />
                     <TextInput
                       style={styles.input}
-                      placeholder="Ej: 160"
+                      placeholder={isCunete ? "Ej: 10" : "Ej: 160"}
                       keyboardType="numeric"
                       value={formData.unitsProduced}
                       onChangeText={(txt) => setFormData({ ...formData, unitsProduced: txt })}
@@ -1098,15 +1178,15 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
               <Text style={styles.sectionTitle}>3. Impacto de Stock</Text>
               <View style={styles.impactCard}>
                 <View style={styles.impactRow}>
-                  <Text style={styles.impactLabel}>{isPote ? 'Materia Prima a Consumir:' : 'Granel / MP a Consumir:'}</Text>
+                  <Text style={styles.impactLabel}>{isSolid ? 'Materia Prima a Consumir:' : 'Granel / MP a Consumir:'}</Text>
                   <Text style={[styles.impactValue, isOverdraft && { color: '#ef4444' }]}>
-                    -{litersToConsume} {selectedLot?.unit || (isPote ? 'Kg' : 'Lts')}
+                    -{litersToConsume} {selectedLot?.unit || (isSolid ? 'Kg' : 'Lts')}
                   </Text>
                 </View>
                 <View style={styles.impactRow}>
                   <Text style={styles.impactLabel}>Saldo Final en Lote:</Text>
                   <Text style={[styles.impactValue, isOverdraft && { color: '#ef4444' }]}>
-                    {remainingLiters.toFixed(2)} {selectedLot?.unit || (isPote ? 'Kg' : 'Lts')}
+                    {remainingLiters.toFixed(2)} {selectedLot?.unit || (isSolid ? 'Kg' : 'Lts')}
                   </Text>
                 </View>
 
@@ -1115,7 +1195,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                 <View style={styles.impactRow}>
                   <Text style={styles.impactLabel}>Prod. Terminado a Generar:</Text>
                   <Text style={[styles.impactValue, { color: '#10b981' }]}>
-                    +{units} {isPote ? 'Potes' : 'Bidones'} de {commercialName.toUpperCase() || '...'} {presentation}{isPote ? 'Kg' : 'L'}
+                    +{units} {isCunete ? 'Cuñetes' : (isPote ? 'Potes' : 'Bidones')} de {commercialName.toUpperCase() || '...'} {presentation}{isSolid ? 'Kg' : 'L'}
                   </Text>
                 </View>
               </View>
@@ -1128,7 +1208,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                 {isSubmitting ? <ActivityIndicator color="#fff" size="small" /> : (
                   <>
                     <Play color="#fff" size={24} fill="#fff" />
-                    <Text style={styles.submitText}>CONFIRMAR Y EMITIR OE</Text>
+                    <Text style={styles.submitText}>CONFIRMAR Y EMITIR OED</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -1167,12 +1247,18 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
               </View>
               <Text style={{ fontSize: 14, color: '#475569', marginBottom: 5 }}>
                 Cantidad: <Text style={{ fontWeight: '800', color: '#0f172a' }}>
-                  {selectedOrder?.data?.quantity} {(selectedOrder?.data?.containerType === 'POTE' || (selectedOrder?.data?.itemName || '').includes('POTE')) ? 'Potes' : 'Bidones'} ({selectedOrder?.data?.presentation}{(selectedOrder?.data?.containerType === 'POTE' || (selectedOrder?.data?.itemName || '').includes('POTE')) ? 'Kg' : 'L'})
+                  {selectedOrder?.data?.quantity} {
+                    (selectedOrder?.data?.containerType === 'CUNETE' || (selectedOrder?.data?.itemName || '').includes('CUÑETE'))
+                      ? `Cuñetes (${selectedOrder?.data?.presentation || 50}Kg)`
+                      : (selectedOrder?.data?.containerType === 'POTE' || (selectedOrder?.data?.itemName || '').includes('POTE'))
+                        ? `Potes (${selectedOrder?.data?.presentation}Kg)`
+                        : `Bidones (${selectedOrder?.data?.presentation}L)`
+                  }
                 </Text>
               </Text>
               <Text style={{ fontSize: 14, color: '#475569', marginBottom: 5 }}>
                 MP Consumida: <Text style={{ fontWeight: '800', color: '#0f172a' }}>
-                  {selectedOrder?.data?.litersConsumed} {(selectedOrder?.data?.containerType === 'POTE' || (selectedOrder?.data?.itemName || '').includes('POTE')) ? 'Kg' : 'Lts'}
+                  {selectedOrder?.data?.litersConsumed} {(selectedOrder?.data?.containerType === 'POTE' || selectedOrder?.data?.containerType === 'CUNETE' || (selectedOrder?.data?.itemName || '').includes('POTE') || (selectedOrder?.data?.itemName || '').includes('CUÑETE')) ? 'Kg' : 'Lts'}
                 </Text>
               </Text>
               <Text style={{ fontSize: 14, color: '#475569', marginBottom: 15 }}>
@@ -1182,11 +1268,17 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
               <Text style={{ fontSize: 14, fontWeight: '800', color: '#334155', marginBottom: 10, textTransform: 'uppercase' }}>Insumos Reservados</Text>
               <View style={{ backgroundColor: '#f1f5f9', padding: 10, borderRadius: 8, marginBottom: 8 }}>
                 <Text style={{ fontSize: 13, fontWeight: '800', color: '#1e293b' }}>
-                  {(selectedOrder?.data?.containerType === 'POTE' || (selectedOrder?.data?.itemName || '').includes('POTE'))
-                    ? `POTE ${selectedOrder?.data?.presentation}KG ${selectedOrder?.data?.brandPote || selectedOrder?.data?.brandBidon || 'H2O'}`
-                    : `BIDON ${selectedOrder?.data?.presentation}L ${selectedOrder?.data?.brandBidon || 'H2O'}`}
+                  {(selectedOrder?.data?.containerType === 'CUNETE' || (selectedOrder?.data?.itemName || '').includes('CUÑETE'))
+                    ? `CUÑETE ${selectedOrder?.data?.presentation || 50}KG (Envase original de MP)`
+                    : (selectedOrder?.data?.containerType === 'POTE' || (selectedOrder?.data?.itemName || '').includes('POTE'))
+                      ? `POTE ${selectedOrder?.data?.presentation}KG ${selectedOrder?.data?.brandPote || selectedOrder?.data?.brandBidon || 'H2O'}`
+                      : `BIDON ${selectedOrder?.data?.presentation}L ${selectedOrder?.data?.brandBidon || 'H2O'}`}
                 </Text>
-                <Text style={{ fontSize: 12, color: '#64748b' }}>Consumo: {selectedOrder?.data?.quantity} Uds</Text>
+                <Text style={{ fontSize: 12, color: '#64748b' }}>
+                  {(selectedOrder?.data?.containerType === 'CUNETE' || (selectedOrder?.data?.itemName || '').includes('CUÑETE'))
+                    ? (selectedOrder?.data?.usesLabel ? `Envase original (Sin consumo) + ${selectedOrder?.data?.quantity} Etiquetas 50Kg` : 'Envase original (Sin descuento de insumos)')
+                    : `Consumo: ${selectedOrder?.data?.quantity} Uds`}
+                </Text>
               </View>
               {selectedOrder?.data?.requiredBoxes > 0 && (
                 <View style={{ backgroundColor: '#f1f5f9', padding: 10, borderRadius: 8, marginBottom: 8 }}>

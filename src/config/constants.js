@@ -495,7 +495,7 @@ export const getBaseLabelName = (commercialName) => {
 };
 
 // Formatos de Insumos Centralizados
-export const ETIQUETA_CAPACITIES = ['20L', '10L', '5L', '5KG', '1L'];
+export const ETIQUETA_CAPACITIES = ['50KG', '20L', '10L', '5L', '5KG', '1L'];
 export const BIDON_CAPACITIES = ['20', '10', '5', '1'];
 export const POTE_CAPACITIES = ['5KG', '1KG'];
 export const CAJA_FORMATS = ['x5', 'x4', 'x12', 'x1'];
@@ -523,10 +523,11 @@ export const formatDisplayName = (str) => {
   return (parts[0] || String(str)).trim();
 };
 
-// Normalizar capacidad de etiqueta (20L, 10L, 5L, 5KG, 1L, 1KG)
+// Normalizar capacidad de etiqueta (50KG, 20L, 10L, 5L, 5KG, 1L, 1KG)
 export const normalizeCapacity = (cap) => {
   if (!cap) return '20L';
   const c = String(cap).trim().toUpperCase();
+  if (c === '50' || c === '50KG' || c === '50 KG' || c === '50KGS' || c === '50 KGS' || c === '50K') return '50KG';
   if (c === '20' || c === '20L' || c === '20 L' || c === '20 LTS' || c === '20LTS') return '20L';
   if (c === '10' || c === '10L' || c === '10 L' || c === '10 LTS' || c === '10LTS') return '10L';
   if (c === '5KG' || c === '5 KG' || c === '5KGS' || c === '5 KGS' || c === '5K') return '5KG';
@@ -543,8 +544,8 @@ export const normalizeEtiquetaName = (capacity, rawItemName) => {
   // Quitar prefijo "ETIQUETA", "ETIQUETAS" o "GRANEL"
   cleanName = cleanName.replace(/^ETIQUETAS?\s*/i, '').replace(/^GRANEL\s+/i, '');
   // Quitar capacidad repetida si el usuario ya la había escrito al inicio o al final
-  cleanName = cleanName.replace(/^(20|10|5|1)\s*(LTS?|L|KGS?|KG|K)\b\s*/i, '');
-  cleanName = cleanName.replace(/\s+(20|10|5|1)\s*(LTS?|L|KGS?|KG|K)$/i, '');
+  cleanName = cleanName.replace(/^(50|20|10|5|1)\s*(LTS?|L|KGS?|KG|K)\b\s*/i, '');
+  cleanName = cleanName.replace(/\s+(50|20|10|5|1)\s*(LTS?|L|KGS?|KG|K)$/i, '');
   cleanName = cleanName.replace(/\s+/g, ' ').trim();
   return `ETIQUETA ${normCap} ${cleanName}`.trim();
 };
@@ -555,6 +556,9 @@ export const getCapacityKeywords = (presentation) => {
   const numOnly = raw.replace(/[^0-9]/g, '');
   const p = Number(numOnly);
 
+  if (p === 50) {
+    return ['50KG', '50 KG', '50KGS', '50 KGS', '50K', '50-KG'];
+  }
   if (p === 20) {
     return ['20L', '20 L', '20 LTS', '20LTS', '20LT', '20 LT', '20-L'];
   }

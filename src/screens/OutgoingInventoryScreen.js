@@ -4,6 +4,7 @@ import {
   TouchableOpacity, Alert, StatusBar, ActivityIndicator, FlatList, Modal, Platform
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
 import { auth, db } from '../config/firebase';
 import { collection, query, where, getDocs, onSnapshot } from 'firebase/firestore';
 import { registerMovement, createOrder, updateOrderStatus } from '../services/logisticsService';
@@ -11,8 +12,8 @@ import { ChevronLeft, Truck, Send, PackageMinus, MapPin, Hash, ClipboardType, Pl
 import { canCreateOrders } from '../config/permissions';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
 
-const BIDON_CAPACITIES = ['1000', '20', '10', '5', '1', 'POTE 5KG', 'POTE 1KG'];
-const BIDON_LABELS = { '1000': '1000L (Contenedor)', '20': '20L', '10': '10L', '5': '5L', '1': '1L', 'POTE 5KG': 'Pote 5Kg', 'POTE 1KG': 'Pote 1Kg' };
+const BIDON_CAPACITIES = ['1000', '20', '10', '5', '1', 'POTE 5KG', 'POTE 1KG', 'CUÑETE 50KG'];
+const BIDON_LABELS = { '1000': '1000L (Contenedor)', '20': '20L', '10': '10L', '5': '5L', '1': '1L', 'POTE 5KG': 'Pote 5Kg', 'POTE 1KG': 'Pote 1Kg', 'CUÑETE 50KG': 'Cuñete 50Kg' };
 
 export default function OutgoingInventoryScreen({ route, navigation }) {
   const { companyName } = route.params;
@@ -111,7 +112,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
       const suffix = itemUpper.slice(productUpper.length + 3); // e.g. '20L', 'POTE 5KG' o 'CONTENEDOR 1000L'
       let pres = null;
       if (suffix === 'CONTENEDOR 1000L') pres = '1000';
-      else if (suffix === 'POTE 5KG' || suffix === 'POTE 1KG') pres = suffix;
+      else if (suffix === 'POTE 5KG' || suffix === 'POTE 1KG' || suffix === 'CUÑETE 50KG') pres = suffix;
       else {
         const match = suffix.match(/^(\d+)L$/);
         if (match) pres = match[1];
@@ -120,7 +121,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
     });
     setAvailablePresentations(presMap);
     // Auto-seleccionar la primera presentación con stock si la actual no tiene
-    const orderedPres = ['20', '10', '5', '1', 'POTE 5KG', 'POTE 1KG', '1000'];
+    const orderedPres = ['20', '10', '5', '1', 'POTE 5KG', 'POTE 1KG', 'CUÑETE 50KG', '1000'];
     const currentHasStock = presMap[formData.presentation] > 0;
     if (!currentHasStock) {
       const firstWithStock = orderedPres.find(p => (presMap[p] || 0) > 0);
@@ -133,10 +134,10 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
   useEffect(() => {
     if (formData.productName && formData.presentation) {
       const isContainer = formData.presentation === '1000';
-      const isPotePres = formData.presentation.startsWith('POTE ');
+      const isSpecialPres = formData.presentation.startsWith('POTE ') || formData.presentation.startsWith('CUÑETE ');
       const targetItemName = isContainer
         ? `${formData.productName.toUpperCase()} - CONTENEDOR 1000L`
-        : isPotePres
+        : isSpecialPres
           ? `${formData.productName.toUpperCase()} - ${formData.presentation}`
           : `${formData.productName.toUpperCase()} - ${formData.presentation}L`;
       const batches = allFinalStock
@@ -159,17 +160,17 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
     const qtyNormalized = Number(formData.quantity.replace(',', '.'));
 
     if (!formData.productName.trim() || isNaN(qtyNormalized) || qtyNormalized <= 0 || !formData.batchInternal.trim()) {
-      Alert.alert("Atención", "Verifica que el Producto, el Lote y una cantidad válida mayor a 0 estén ingresados.");
+      Toast.show({ type: 'error', text1: 'Atención', text2: 'Verifica que el Producto, el Lote y una cantidad válida mayor a 0 estén ingresados.' });
       return;
     }
 
     try {
       setIsSubmitting(true);
       const isContainer = formData.presentation === '1000';
-      const isPotePres = formData.presentation.startsWith('POTE ');
+      const isSpecialPres = formData.presentation.startsWith('POTE ') || formData.presentation.startsWith('CUÑETE ');
       const itemName = isContainer
         ? `${formData.productName.trim().toUpperCase()} - CONTENEDOR 1000L`
-        : isPotePres
+        : isSpecialPres
           ? `${formData.productName.trim().toUpperCase()} - ${formData.presentation}`
           : `${formData.productName.trim().toUpperCase()} - ${formData.presentation}L`;
       const batchId = formData.batchInternal.trim().toUpperCase();
@@ -197,10 +198,11 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
       }
 
       if (currentStock < qtyNormalized) {
-         Alert.alert(
-           "Stock Insuficiente",
-           `Solo hay ${currentStock} unidades del lote ${batchId}. No puedes despachar ${qtyNormalized}.`
-         );
+         Toast.show({
+           type: 'error',
+           text1: 'Stock Insuficiente',
+           text2: `Solo hay ${currentStock} unidades del lote ${batchId}. No puedes despachar ${qtyNormalized}.`
+         });
          setIsSubmitting(false);
          return;
       }
@@ -234,24 +236,25 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
 
       await createOrder('OD', orderData, currentUser);
 
-      Alert.alert(
-        "Orden de Despacho Emitida", 
-        `Se ha reservado stock y enviado a la cola de despacho.\nLote: ${batchId}\nCantidad: ${qtyNormalized} ${dispatchUnit}.`,
-        [{ text: "Entendido", onPress: () => {
-          setViewMode('LIST');
-          setFormData({
-            productName: '',
-            presentation: '20',
-            quantity: '',
-            batchInternal: '',
-            clientName: ''
-          });
-        }}]
-      );
+      Toast.show({
+        type: 'success',
+        text1: 'Orden de Despacho Emitida',
+        text2: `Lote ${batchId} — Cantidad: ${qtyNormalized} ${dispatchUnit}.`,
+        visibilityTime: 4000,
+      });
+
+      setViewMode('LIST');
+      setFormData({
+        productName: '',
+        presentation: '20',
+        quantity: '',
+        batchInternal: '',
+        clientName: ''
+      });
       
     } catch (error) {
       console.error(error);
-      Alert.alert("Error de Sistema", "No se pudo emitir la orden de despacho.");
+      Toast.show({ type: 'error', text1: 'Error de Sistema', text2: 'No se pudo emitir la orden de despacho.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -266,9 +269,9 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
       setProcessingOrder(true);
       const currentUser = auth.currentUser?.email || 'Sistema';
       await updateOrderStatus(selectedOrder.id, 'EN_PROCESO', currentUser);
-      Alert.alert("Carga Iniciada", "El transporte está siendo cargado.");
+      Toast.show({ type: 'info', text1: 'Carga Iniciada', text2: 'El transporte está siendo cargado.' });
     } catch (error) {
-      Alert.alert("Error", "No se pudo actualizar la orden.");
+      Toast.show({ type: 'error', text1: 'Error', text2: 'No se pudo actualizar la orden.' });
     } finally {
       setProcessingOrder(false);
     }
@@ -280,10 +283,10 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
       setProcessingOrder(true);
       const currentUser = auth.currentUser?.email || 'Sistema';
       await updateOrderStatus(selectedOrder.id, 'FINALIZADO', currentUser);
-      Alert.alert("Despacho Finalizado", "El transporte ha partido con la mercadería.");
+      Toast.show({ type: 'success', text1: 'Despacho Finalizado', text2: 'El transporte ha partido con la mercadería.' });
       setOrderModalVisible(false);
     } catch (error) {
-      Alert.alert("Error", "No se pudo finalizar el despacho.");
+      Toast.show({ type: 'error', text1: 'Error', text2: 'No se pudo finalizar el despacho.' });
     } finally {
       setProcessingOrder(false);
     }
@@ -317,14 +320,15 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
         // 2. Actualizar estado del Ticket a RECHAZADO
         await updateOrderStatus(selectedOrder.id, 'RECHAZADO', currentUser);
 
-        Alert.alert(
-          "Orden Rechazada",
-          `La orden fue rechazada y se devolvieron ${orderData.quantity} ${orderData.unit || 'Uds'} al inventario de ${orderData.company || companyName}.`
-        );
+        Toast.show({
+          type: 'info',
+          text1: 'Orden Rechazada',
+          text2: `Se devolvieron ${orderData.quantity} ${orderData.unit || 'Uds'} al inventario.`
+        });
         setOrderModalVisible(false);
       } catch (error) {
         console.error("Error al rechazar OD:", error);
-        Alert.alert("Error", "No se pudo rechazar la orden de despacho.");
+        Toast.show({ type: 'error', text1: 'Error', text2: 'No se pudo rechazar la orden de despacho.' });
       } finally {
         setProcessingOrder(false);
       }

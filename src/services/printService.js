@@ -54,10 +54,14 @@ export const generateOrderWhatsAppText = (order) => {
       ? rawItemName.split(' - ').slice(0, -1).join(' - ')
       : (data?.commercialName || rawItemName || 'Envasado');
     const isPote = data?.containerType === 'POTE' || rawItemName.includes('POTE');
-    const unitSuffix = isPote ? 'Kg (Pote)' : 'L';
-    const envaseLabel = isPote
-      ? `POTE ${data?.presentation || 5}KG (${data?.brandPote || data?.brandBidon || 'H2O'})`
-      : (Number(data?.presentation) === 1000 ? 'CONTENEDOR 1000L' : `BIDON ${data?.presentation || 20}L (${data?.brandBidon || 'H2O'})`);
+    const isCunete = data?.containerType === 'CUNETE' || rawItemName.includes('CUÑETE') || rawItemName.includes('CUNETE');
+    const isSolid = isPote || isCunete;
+    const unitSuffix = isCunete ? 'Kg (Cuñete)' : (isPote ? 'Kg (Pote)' : 'L');
+    const envaseLabel = isCunete
+      ? `CUÑETE ${data?.presentation || 50}KG (Envase original de MP)`
+      : isPote
+        ? `POTE ${data?.presentation || 5}KG (${data?.brandPote || data?.brandBidon || 'H2O'})`
+        : (Number(data?.presentation) === 1000 ? 'CONTENEDOR 1000L' : `BIDON ${data?.presentation || 20}L (${data?.brandBidon || 'H2O'})`);
     const cajaLine = data?.requiredBoxes > 0 ? `\n📦 *Cajas:* ${data.requiredBoxes} Uds (${data.brandCaja || 'H2O'})` : '';
     const clientLine = data?.clientName ? `\n👤 *Cliente:* ${data.clientName}${data.clientLot ? ` (Lote: ${data.clientLot})` : ''}` : '';
 
@@ -66,7 +70,7 @@ export const generateOrderWhatsAppText = (order) => {
       `🧴 *Producto:* ${prod}\n` +
       `🏷️ *Lote Origen:* ${batch}\n` +
       `🔢 *Cantidad:* ${data?.quantity || 0} x ${data?.presentation || ''}${unitSuffix}\n` +
-      `💧 *Consumo Granel/MP:* ${data?.litersConsumed || 0} ${isPote ? 'Kg' : 'Lts'}\n` +
+      `💧 *Consumo Granel/MP:* ${data?.litersConsumed || 0} ${isSolid ? 'Kg' : 'Lts'}\n` +
       `🛢️ *Envase:* ${envaseLabel}${cajaLine}${clientLine}\n` +
       `📌 *Estado:* ${status || 'ENVIADO'}`;
   }
@@ -136,7 +140,8 @@ const generateHTML = (order) => {
       : (data?.productName || data?.commercialName || rawItemName || 'Envasado');
     batchInfo = data?.batchInternal || data?.targetBatch || 'S/D';
     const isPote = data?.containerType === 'POTE' || rawItemName.includes('POTE');
-    const unitSuffix = isPote ? 'Kg (Pote)' : 'L';
+    const isCunete = data?.containerType === 'CUNETE' || rawItemName.includes('CUÑETE') || rawItemName.includes('CUNETE');
+    const unitSuffix = isCunete ? 'Kg (Cuñete)' : (isPote ? 'Kg (Pote)' : 'L');
     quantity = `${data?.quantity || 0} x ${data?.presentation || ''}${unitSuffix}`;
   } else if (type === 'OD') {
     title = 'ORDEN DE DESPACHO';
@@ -254,14 +259,14 @@ const generateHTML = (order) => {
         </thead>
         <tbody>
           <tr class="highlight-row">
-            <td>${productName} (${(data?.containerType === 'POTE' || (data?.itemName || '').includes('POTE')) ? 'Materia Prima' : 'Granel / MP'})</td>
-            <td>${data?.litersConsumed || data?.quantity || 0} ${(data?.containerType === 'POTE' || (data?.itemName || '').includes('POTE')) ? 'Kg' : 'Lts'}</td>
+            <td>${productName} (${(data?.containerType === 'POTE' || data?.containerType === 'CUNETE' || (data?.itemName || '').includes('POTE') || (data?.itemName || '').includes('CUÑETE')) ? 'Materia Prima' : 'Granel / MP'})</td>
+            <td>${data?.litersConsumed || data?.quantity || 0} ${(data?.containerType === 'POTE' || data?.containerType === 'CUNETE' || (data?.itemName || '').includes('POTE') || (data?.itemName || '').includes('CUÑETE')) ? 'Kg' : 'Lts'}</td>
             <td><span style="background:#e0f2fe; padding:2px 6px; border-radius:4px; font-size:10px; color:#0369a1;">${batchInfo}</span></td>
             <td></td>
             <td></td>
           </tr>
           <tr>
-            <td style="font-weight:700">Envase: ${(data?.containerType === 'POTE' || (data?.itemName || '').includes('POTE')) ? `POTE ${data?.presentation || 5}KG` : `BIDON ${data?.presentation || 20}L`} (${data?.brandPote || data?.brandBidon || 'H2O'})</td>
+            <td style="font-weight:700">Envase: ${(data?.containerType === 'CUNETE' || (data?.itemName || '').includes('CUÑETE')) ? `CUÑETE ${data?.presentation || 50}KG (Envase original MP)` : (data?.containerType === 'POTE' || (data?.itemName || '').includes('POTE')) ? `POTE ${data?.presentation || 5}KG (${data?.brandPote || data?.brandBidon || 'H2O'})` : `BIDON ${data?.presentation || 20}L (${data?.brandBidon || 'H2O'})`}</td>
             <td>${data?.quantity || 0} Unidades</td>
             <td></td>
             <td></td>
