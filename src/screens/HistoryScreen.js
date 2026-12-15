@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { db } from '../config/firebase';
 import { collection, onSnapshot, query, orderBy, limit, getDocs, where } from 'firebase/firestore';
-import { ChevronLeft, Clock, ArrowDownToLine, ArrowUpFromLine, Activity, User, ArrowRightLeft, Filter, ChevronDown, ChevronUp, FileText, X, Search, Printer } from 'lucide-react-native';
+import { ChevronLeft, Clock, ArrowDownToLine, ArrowUpFromLine, Activity, User, ArrowRightLeft, Filter, ChevronDown, ChevronUp, FileText, X, Search, Printer, Container, Tag, Box, PackageOpen } from 'lucide-react-native';
 import { generateAuditSummary } from '../services/aiService';
 import { generateAndSharePDF, generateWeeklyBackupPDF } from '../services/reportService';
 import { printOrder, printTraceabilityReport } from '../services/printService';
@@ -11,15 +11,70 @@ import { formatDisplayName } from '../config/constants';
 
 const FILTER_TABS = [
   { id: 'MP', label: 'Ingresos MP' },
+  { id: 'INSUMOS', label: 'Ingresos Insumos' },
   { id: 'OP', label: 'Producción (OP)' },
   { id: 'OE', label: 'Envasado (OE)' },
   { id: 'OD', label: 'Despachos (OD)' }
 ];
 
+const INSUMO_SUBFILTERS = [
+  { id: 'ALL', label: 'Todos' },
+  { id: 'BIDONES', label: 'Bidones' },
+  { id: 'ETIQUETAS', label: 'Etiquetas' },
+  { id: 'CAJAS', label: 'Cajas' },
+  { id: 'POTES', label: 'Potes' },
+];
+
+const isInsumoLog = (item) => {
+  const st = (item.stockType || '').toUpperCase();
+  const comp = (item.company || '').toUpperCase();
+  const act = (item.action || '').toUpperCase();
+  const name = (typeof item.itemName === 'string' ? item.itemName : '').toUpperCase();
+  return (
+    st === 'INSUMOS' ||
+    st === 'ENVASES' ||
+    comp === 'STOCK_CENTRAL_INSUMOS' ||
+    act.includes('BIDON') ||
+    act.includes('ETIQUET') ||
+    act.includes('CAJA') ||
+    act.includes('POTE') ||
+    act.includes('INSUMO') ||
+    name.includes('BIDON') ||
+    name.includes('ETIQUET') ||
+    name.includes('CAJA') ||
+    name.includes('POTE')
+  );
+};
+
+const isInsumoIngresoLog = (item) => {
+  if (!isInsumoLog(item)) return false;
+  if (Number(item.quantity) <= 0) return false;
+  const act = (item.action || '').toUpperCase();
+  if (act.includes('CONSUMO') || act.includes('EGRESO') || act.includes('BAJA') || act.includes('DEVOLUCION') || act.includes('RECHAZO')) {
+    return false;
+  }
+  return (
+    act.includes('INGRESO') ||
+    act.includes('ALTA_POR_AJUSTE') ||
+    act.includes('CARGA_INICIAL')
+  );
+};
+
+const getInsumoCategory = (item) => {
+  const act = (item.action || '').toUpperCase();
+  const name = (typeof item.itemName === 'string' ? item.itemName : '').toUpperCase();
+  if (act.includes('ETIQUET') || name.includes('ETIQUET')) return 'ETIQUETAS';
+  if (act.includes('CAJA') || name.includes('CAJA')) return 'CAJAS';
+  if (act.includes('POTE') || name.includes('POTE')) return 'POTES';
+  if (act.includes('BIDON') || name.includes('BIDON')) return 'BIDONES';
+  return 'OTROS';
+};
+
 export default function HistoryScreen({ navigation }) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('MP');
+  const [insumoSubFilter, setInsumoSubFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedMonths, setExpandedMonths] = useState({});
   const [generatingPdfFor, setGeneratingPdfFor] = useState(null);
@@ -109,7 +164,7 @@ export default function HistoryScreen({ navigation }) {
 
   useEffect(() => {
     // Escucha en tiempo real de la colección AuditLog
-    const q = query(collection(db, 'AuditLog'), orderBy('timestamp', 'desc'), limit(300)); // Ampliamos límite para ver más meses
+    const q = query(collection(db, 'AuditLog'), orderBy('timestamp', 'desc'), limit(600)); // Ampliamos límite para ver más meses e insumos
     
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const logDocs = snapshot.docs.map(doc => {
@@ -156,10 +211,33 @@ export default function HistoryScreen({ navigation }) {
     return { color: '#64748b', bg: '#f1f5f9', icon: Clock }; // Gris por defecto
   };
 
+  // Contadores de ingresos de insumos por subcategoría
+  const insumoIngresoCounts = history.reduce((acc, item) => {
+    if (!isInsumoIngresoLog(item)) return acc;
+    acc.ALL += 1;
+    const cat = getInsumoCategory(item);
+    if (acc[cat] !== undefined) acc[cat] += 1;
+    return acc;
+  }, { ALL: 0, BIDONES: 0, ETIQUETAS: 0, CAJAS: 0, POTES: 0 });
+
   const filteredHistory = history.filter(item => {
     // FILTRO POR TAB
     const act = (item.action || '').toUpperCase();
-    if (activeFilter === 'MP' && !(act.includes('INGRESO_COMPRA') || act.includes('INGRESO_MANUAL') || act === 'CARGA_INICIAL')) return false;
+    if (activeFilter === 'MP') {
+      if (isInsumoLog(item)) return false;
+      const isMpIngreso = (
+        act.includes('INGRESO_COMPRA') ||
+        act.includes('INGRESO_MANUAL') ||
+        act.includes('INGRESO_MASIVO_IA') ||
+        act.includes('ALTA_POR_AJUSTE_MATERIA_PRIMA') ||
+        act.includes('CARGA_INICIAL')
+      );
+      if (!isMpIngreso || Number(item.quantity) <= 0) return false;
+    }
+    if (activeFilter === 'INSUMOS') {
+      if (!isInsumoIngresoLog(item)) return false;
+      if (insumoSubFilter !== 'ALL' && getInsumoCategory(item) !== insumoSubFilter) return false;
+    }
     if (activeFilter === 'OP' && !(act === 'INGRESO_OP')) return false;
     if (activeFilter === 'OE' && !(act === 'INGRESO_OE' || act === 'INGRESO_OE_PARCIAL')) return false;
     if (activeFilter === 'OD' && !act.includes('EGRESO_DESPACHO')) return false;
@@ -172,7 +250,8 @@ export default function HistoryScreen({ navigation }) {
       const company = (item.company || '').toLowerCase();
       const client = (item.clientName || '').toLowerCase();
       const action = (item.action || '').toLowerCase();
-      if (!name.includes(q) && !batch.includes(q) && !company.includes(q) && !client.includes(q) && !action.includes(q)) return false;
+      const details = (item.details || '').toLowerCase();
+      if (!name.includes(q) && !batch.includes(q) && !company.includes(q) && !client.includes(q) && !action.includes(q) && !details.includes(q)) return false;
     }
     
     return true;
@@ -210,7 +289,11 @@ export default function HistoryScreen({ navigation }) {
     try {
       setGeneratingPdfFor(monthTitle);
       
-      const filterLabel = FILTER_TABS.find(t => t.id === activeFilter)?.label || 'Todos';
+      const baseLabel = FILTER_TABS.find(t => t.id === activeFilter)?.label || 'Todos';
+      const subLabel = activeFilter === 'INSUMOS' && insumoSubFilter !== 'ALL'
+        ? ` - ${INSUMO_SUBFILTERS.find(s => s.id === insumoSubFilter)?.label || insumoSubFilter}`
+        : '';
+      const filterLabel = `${baseLabel}${subLabel}`;
       
       // 1. Obtener auditoría de IA
       const aiSummary = await generateAuditSummary(monthData, filterLabel, monthTitle);
@@ -286,7 +369,9 @@ export default function HistoryScreen({ navigation }) {
           <View style={styles.logBody}>
             <View style={{ flex: 1 }}>
               <Text style={styles.logItemName}>{formatDisplayName(item.itemName) || '—'}</Text>
-              <Text style={styles.logCompany}>{item.clientName || item.company || '—'}</Text>
+              <Text style={styles.logCompany}>
+                {item.clientName || (item.company === 'STOCK_CENTRAL_INSUMOS' ? 'Insumos Centrales' : item.company === 'STOCK_CENTRAL_MP' ? 'Depósito MP' : item.company) || '—'}
+              </Text>
             </View>
             <View style={styles.qtyBox}>
               <Text style={[styles.logQty, { color: isNegative ? '#ef4444' : '#0f172a' }]}>
@@ -302,8 +387,8 @@ export default function HistoryScreen({ navigation }) {
             </View>
             
             <View style={{alignItems: 'flex-end', flexShrink: 1, marginLeft: 8}}>
-               {item.batchInternal && <Text style={styles.logBatch} numberOfLines={2}>Lote Int: {item.batchInternal}</Text>}
-               {item.loteProveedor && <Text style={[styles.logBatch, {marginTop: 4, backgroundColor: '#fef3c7', color: '#b45309'}]} numberOfLines={2}>Lote Prov: {item.loteProveedor}</Text>}
+               {item.batchInternal && item.batchInternal !== 'N/A' && <Text style={styles.logBatch} numberOfLines={2}>Lote Int: {item.batchInternal}</Text>}
+               {item.loteProveedor && item.loteProveedor !== 'N/A' && item.loteProveedor !== 'S/D' && <Text style={[styles.logBatch, {marginTop: 4, backgroundColor: '#fef3c7', color: '#b45309'}]} numberOfLines={2}>Lote Prov: {item.loteProveedor}</Text>}
             </View>
           </View>
         </View>
@@ -362,7 +447,12 @@ export default function HistoryScreen({ navigation }) {
               <TouchableOpacity
                 key={tab.id}
                 style={[styles.filterTab, activeFilter === tab.id && styles.filterTabActive]}
-                onPress={() => { setActiveFilter(tab.id); setSearchQuery(''); }}
+                onPress={() => {
+                  setActiveFilter(tab.id);
+                  setSearchQuery('');
+                  setExpandedMonths({});
+                  if (tab.id !== 'INSUMOS') setInsumoSubFilter('ALL');
+                }}
               >
                 <Text style={[styles.filterTabText, activeFilter === tab.id && styles.filterTabTextActive]}>
                   {tab.label}
@@ -370,6 +460,39 @@ export default function HistoryScreen({ navigation }) {
               </TouchableOpacity>
             ))}
           </ScrollView>
+
+          {activeFilter === 'INSUMOS' && (
+            <ScrollView
+              maximumZoomScale={1}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.subFilterScroll}
+            >
+              {INSUMO_SUBFILTERS.map(sub => {
+                const isActive = insumoSubFilter === sub.id;
+                const count = insumoIngresoCounts[sub.id] || 0;
+                const iconColor = isActive ? '#fff' : '#475569';
+                return (
+                  <TouchableOpacity
+                    key={sub.id}
+                    style={[styles.subFilterTab, isActive && styles.subFilterTabActive]}
+                    onPress={() => {
+                      setInsumoSubFilter(sub.id);
+                      setExpandedMonths({});
+                    }}
+                  >
+                    {sub.id === 'BIDONES' && <Container color={iconColor} size={13} style={{ marginRight: 5 }} />}
+                    {sub.id === 'ETIQUETAS' && <Tag color={iconColor} size={13} style={{ marginRight: 5 }} />}
+                    {sub.id === 'CAJAS' && <Box color={iconColor} size={13} style={{ marginRight: 5 }} />}
+                    {sub.id === 'POTES' && <PackageOpen color={iconColor} size={13} style={{ marginRight: 5 }} />}
+                    <Text style={[styles.subFilterTabText, isActive && styles.subFilterTabTextActive]}>
+                      {sub.label} ({count})
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          )}
         </View>
 
         {/* BUSCADOR */}
@@ -639,6 +762,16 @@ const styles = StyleSheet.create({
   filterTabActive: { backgroundColor: '#0f172a', borderColor: '#0f172a' },
   filterTabText: { fontSize: 12, fontWeight: '800', color: '#64748b' },
   filterTabTextActive: { color: '#fff' },
+
+  subFilterScroll: { paddingHorizontal: 15, paddingBottom: 12, paddingTop: 2, gap: 8 },
+  subFilterTab: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
+    backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe'
+  },
+  subFilterTabActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+  subFilterTabText: { fontSize: 11, fontWeight: '800', color: '#1e40af' },
+  subFilterTabTextActive: { color: '#fff' },
 
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   loadingText: { marginTop: 15, color: '#475569', fontWeight: '700', fontSize: 13 },
