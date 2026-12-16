@@ -26,9 +26,9 @@ const extractLabelProductName = (docName) => {
   // Quitar prefijo de etiqueta
   s = s.replace(/^ETIQUETAS?\s*[:\-]?\s*/i, '');
   // Quitar tipo de envase si está mencionado
-  s = s.replace(/\b(BIDON|BIDONES|POTE|POTES|BOTELLA|BOTELLAS|TAMBOR|TAMBORES|IBC|CONTENEDOR)\b/gi, ' ');
-  // Quitar capacidades (20L, 20 L, 20 LTS, 20-L, 5KG, 1L, etc.) en cualquier parte
-  s = s.replace(/(^|[^A-Z0-9])(20|10|5|1)\s*(LTS?|L|KGS?|KG|K|LITROS?)\b\.?/gi, ' ');
+  s = s.replace(/\b(BIDON|BIDONES|POTE|POTES|CUNETE|CUNETES|CUÑETE|CUÑETES|BOTELLA|BOTELLAS|TAMBOR|TAMBORES|IBC|CONTENEDOR)\b/gi, ' ');
+  // Quitar capacidades (50KG, 20L, 20 L, 20 LTS, 20-L, 5KG, 1L, etc.) en cualquier parte
+  s = s.replace(/(^|[^A-Z0-9])(50|20|10|5|1)\s*(LTS?|L|KGS?|KG|K|LITROS?)\b\.?/gi, ' ');
   // Quitar sufijos o marcas corporativas como H2O, H2O CONTROL, (H2O), - H2O
   s = s.replace(/\b(H2O(\s*CONTROL)?)\b/gi, ' ');
   // Limpiar signos de puntuación iniciales o finales (guiones, paréntesis, etc.)

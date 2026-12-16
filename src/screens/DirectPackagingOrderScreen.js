@@ -39,7 +39,7 @@ const OED_SEARCH_LIST = [
       return [parts[0], rm];
     })
   ])
-].filter(Boolean).sort();
+].filter(item => item && item !== 'PERCYDE NF').sort();
 
 const normalizePart = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
 

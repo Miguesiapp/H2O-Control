@@ -69,7 +69,7 @@ const scoreFormula = (f, searchInput) => {
   }
 
   // 3. Nombres comerciales clave (ej: BERN vs BASEL)
-  const keyNames = ['bern', 'basel', 'zurich', 'ixibio', 'momentum', 'syner', 'mariscal', 'power', 'restart'];
+  const keyNames = ['bern', 'basel', 'zurich', 'ixibio', 'momentum', 'syner', 'mariscal', 'power', 'restart', 'percyde'];
   keyNames.forEach(k => {
     const sHasK = sTokens.includes(k);
     const fHasK = fTokens.includes(k);
