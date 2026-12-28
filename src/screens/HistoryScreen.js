@@ -7,7 +7,7 @@ import { ChevronLeft, Clock, ArrowDownToLine, ArrowUpFromLine, Activity, User, A
 import { generateAuditSummary } from '../services/aiService';
 import { generateAndSharePDF, generateWeeklyBackupPDF } from '../services/reportService';
 import { printOrder, printTraceabilityReport } from '../services/printService';
-import { formatDisplayName } from '../config/constants';
+import { formatDisplayName, getRealBatchDisplay } from '../config/constants';
 
 const FILTER_TABS = [
   { id: 'MP', label: 'Ingresos MP' },
@@ -387,8 +387,17 @@ export default function HistoryScreen({ navigation }) {
             </View>
             
             <View style={{alignItems: 'flex-end', flexShrink: 1, marginLeft: 8}}>
-               {item.batchInternal && item.batchInternal !== 'N/A' && <Text style={styles.logBatch} numberOfLines={2}>Lote Int: {item.batchInternal}</Text>}
-               {item.loteProveedor && item.loteProveedor !== 'N/A' && item.loteProveedor !== 'S/D' && <Text style={[styles.logBatch, {marginTop: 4, backgroundColor: '#fef3c7', color: '#b45309'}]} numberOfLines={2}>Lote Prov: {item.loteProveedor}</Text>}
+               {(() => {
+                 const dispBatch = getRealBatchDisplay(item.batchInternal, item.loteProveedor || item.batchProvider);
+                 const rawProv = (item.loteProveedor || item.batchProvider || '').trim();
+                 const showSeparateProv = rawProv && rawProv !== 'N/A' && rawProv !== 'S/D' && rawProv.toUpperCase() !== dispBatch.toUpperCase();
+                 return (
+                   <>
+                     {dispBatch && dispBatch !== 'N/A' && dispBatch !== 'S/D' && <Text style={styles.logBatch} numberOfLines={2}>Lote: {dispBatch}</Text>}
+                     {showSeparateProv && <Text style={[styles.logBatch, {marginTop: 4, backgroundColor: '#fef3c7', color: '#b45309'}]} numberOfLines={2}>Lote Prov: {rawProv}</Text>}
+                   </>
+                 );
+               })()}
             </View>
           </View>
         </View>

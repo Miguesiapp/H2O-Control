@@ -10,7 +10,7 @@ import { collection, query, where, getDocs, onSnapshot, serverTimestamp } from '
 import { registerMovement, createOrder, updateOrderStatus, checkTotalStock } from '../services/logisticsService';
 import { ChevronLeft, Container, Save, CheckCircle2, FlaskConical, AlertCircle, Box, Droplet, Building2, Tag, Plus, ClipboardList, Play, CheckSquare, XCircle, ChevronDown, ChevronUp, Printer, Search, PackageOpen, X, Share2 } from 'lucide-react-native';
 import AutocompleteInput from '../components/AutocompleteInput';
-import { EQUIVALENCIES_MAP, getBaseLabelName, PRODUCTS_FINAL_LIST, CAJA_BRANDS, BIDON_BRANDS, POTE_BRANDS, POTE_CAPACITIES, RAW_MATERIALS_LIST, getCapacityKeywords, getLabelKeywords, splitSynonyms, formatDisplayName } from '../config/constants';
+import { EQUIVALENCIES_MAP, getBaseLabelName, PRODUCTS_FINAL_LIST, CAJA_BRANDS, BIDON_BRANDS, POTE_BRANDS, POTE_CAPACITIES, RAW_MATERIALS_LIST, getCapacityKeywords, getLabelKeywords, splitSynonyms, formatDisplayName, getRealBatchDisplay } from '../config/constants';
 import { canCreateOrders } from '../config/permissions';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
 
@@ -499,7 +499,9 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
           return;
         }
       }
-      const batchId = selectedLot.batchInternal;
+      const rawSourceBatch = selectedLot.batchInternal;
+      const realProviderBatch = (selectedLot.loteProveedor || selectedLot.batchProvider || '').trim();
+      const batchId = getRealBatchDisplay(rawSourceBatch, realProviderBatch);
       const itemName = selectedLot.itemName?.toUpperCase();
       const currentUser = auth.currentUser?.email || 'Sistema';
       const sourceUnit = selectedLot.unit || (isSolid ? 'Kg' : 'Lts');
@@ -511,6 +513,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         quantity: -Math.abs(litersToConsume),
         stockType: selectedLot.stockType || 'MP',
         batchInternal: batchId,
+        loteProveedor: realProviderBatch || 'S/D',
         unit: sourceUnit
       });
 
@@ -575,7 +578,8 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         requiredBoxes: appliesBox ? requiredBoxes : 0,
         usesLabel: shouldUseLabel,
         batchInternal: batchId,
-        batchProvider: selectedLot.loteProveedor || selectedLot.batchProvider || 'S/D',
+        sourceBatchInternal: rawSourceBatch,
+        batchProvider: realProviderBatch || 'S/D',
         expiryDate: selectedLot.expiryDate || 'S/V',
         unit: 'Uds',
         company: companyName,
@@ -645,11 +649,12 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
 
       // 2. Inyectar Producto Terminado (FINAL)
       const orderData = selectedOrder.data;
+      const finalBatch = getRealBatchDisplay(orderData.batchInternal, orderData.batchProvider);
       await registerMovement(currentUser, 'INGRESO_OE', orderData.company, {
         itemName: orderData.itemName,
         quantity: orderData.quantity,
         stockType: 'FINAL',
-        batchInternal: orderData.batchInternal,
+        batchInternal: finalBatch,
         unit: orderData.unit,
         status: 'APTO',
         batchProvider: orderData.batchProvider,
@@ -674,6 +679,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         const currentUser = auth.currentUser?.email || 'Sistema';
         const orderData = selectedOrder.data;
         const batchId = orderData.batchInternal;
+        const sourceBatchForReturn = orderData.sourceBatchInternal || orderData.batchInternal;
         const isContainer = orderData.presentation === 1000;
 
         const isPoteOrder = orderData.containerType === 'POTE' || orderData.itemName?.includes('POTE');
@@ -685,7 +691,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
           itemName: orderData.rawMaterialName || orderData.commercialName || orderData.itemName.split(' - ')[0],
           quantity: Math.abs(orderData.litersConsumed || (orderData.quantity * (orderData.presentation || (isCuneteOrder ? 50 : 20)))),
           stockType: orderData.sourceStockType || 'MP',
-          batchInternal: batchId,
+          batchInternal: sourceBatchForReturn,
           batchProvider: orderData.batchProvider || 'S/D',
           expiryDate: orderData.expiryDate || 'S/V',
           status: 'APTO',
@@ -866,7 +872,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                 if (!orderSearchQuery.trim()) return true;
                 const q = orderSearchQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
                 const d = item.data || {};
-                const hay = `${d.itemName || ''} ${d.commercialName || ''} ${d.rawMaterialName || ''} ${d.batchInternal || ''} ${item.status || ''}`
+                const hay = `${d.itemName || ''} ${d.commercialName || ''} ${d.rawMaterialName || ''} ${d.batchInternal || ''} ${d.batchProvider || ''} ${item.status || ''}`
                   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
                 return hay.includes(q);
               })}
@@ -886,7 +892,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                       <Text style={styles.statusText}>{item.status}</Text>
                     </View>
                   </View>
-                  <Text style={styles.orderCardSub}>Lote: {item.data.batchInternal}</Text>
+                  <Text style={styles.orderCardSub}>Lote: {getRealBatchDisplay(item.data.batchInternal, item.data.batchProvider)}</Text>
                   <Text style={styles.orderCardSub}>
                     Cantidad: <Text style={{ fontWeight: '700', color: '#0f172a' }}>
                       {item.data.quantity} {
@@ -981,7 +987,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                           </View>
                           {selectedLot?.id === lot.id && <CheckCircle2 color="#3b82f6" size={20} />}
                         </View>
-                        <Text style={styles.lotText}>Lote Interno: {lot.batchInternal}</Text>
+                        <Text style={styles.lotText}>Lote: {getRealBatchDisplay(lot.batchInternal, lot.loteProveedor || lot.batchProvider)}</Text>
                         <Text style={styles.lotText}>Disponible: {lot.quantity.toFixed(2)} Kg/Lts</Text>
                       </TouchableOpacity>
                     ))}
@@ -1226,8 +1232,8 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
               <ChevronLeft color="#0f172a" size={28} />
             </TouchableOpacity>
             <View style={{ alignItems: 'center' }}>
-              <Text style={styles.headerTitle}>Detalle de OE</Text>
-              <Text style={styles.headerSub}>{selectedOrder?.data?.batchInternal}</Text>
+              <Text style={styles.headerTitle}>Detalle de OED</Text>
+              <Text style={styles.headerSub}>{getRealBatchDisplay(selectedOrder?.data?.batchInternal, selectedOrder?.data?.batchProvider)}</Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <TouchableOpacity onPress={() => selectedOrder && shareOrderWhatsApp(selectedOrder)} style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: '#16a34a', borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -1262,7 +1268,7 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                 </Text>
               </Text>
               <Text style={{ fontSize: 14, color: '#475569', marginBottom: 15 }}>
-                Lote de Origen: <Text style={{ fontWeight: '800', color: '#0f172a' }}>{selectedOrder?.data?.batchInternal}</Text>
+                Lote de Origen: <Text style={{ fontWeight: '800', color: '#0f172a' }}>{getRealBatchDisplay(selectedOrder?.data?.batchInternal, selectedOrder?.data?.batchProvider)}</Text>
               </Text>
 
               <Text style={{ fontSize: 14, fontWeight: '800', color: '#334155', marginBottom: 10, textTransform: 'uppercase' }}>Insumos Reservados</Text>

@@ -522,6 +522,18 @@ export const generateBatchId = () => {
   return `H2O-${day}${month}${year}`;
 };
 
+// Resuelve el lote real a mostrar: reemplaza códigos artificiales H2O-MAN-... por el lote real de MP/proveedor
+export const getRealBatchDisplay = (batchInternal, batchProvider) => {
+  const bi = String(batchInternal || '').trim();
+  const bp = String(batchProvider || '').trim();
+  const invalidValues = ['S/D', 'N/A', 'S/L', 'PROPIA', '-'];
+  const hasValidProv = bp && !invalidValues.includes(bp.toUpperCase());
+  if (bi.toUpperCase().startsWith('H2O-MAN-') && hasValidProv) {
+    return bp;
+  }
+  return bi || (hasValidProv ? bp : 'S/D');
+};
+
 // Utilidad para limpiar visualmente los nombres largos y mostrar solo el principal
 export const formatDisplayName = (str) => {
   if (!str) return '';

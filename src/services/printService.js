@@ -1,7 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Alert, Platform, Linking } from 'react-native';
-import { formatDisplayName } from '../config/constants';
+import { formatDisplayName, getRealBatchDisplay } from '../config/constants';
 
 export const openWhatsAppShare = (text) => {
   const url = `https://wa.me/?text=${encodeURIComponent(text || 'H2O Control')}`;
@@ -19,7 +19,7 @@ export const generateOrderWhatsAppText = (order) => {
     ? new Date(data.fechaCreacion.seconds * 1000)
     : (order?.createdAt?.toDate ? order.createdAt.toDate() : new Date());
   const dateStr = dateObj.toLocaleDateString('es-AR');
-  const batch = data?.batch || data?.batchInternal || data?.dispatchId || 'S/D';
+  const batch = getRealBatchDisplay(data?.batch || data?.batchInternal || data?.dispatchId, data?.batchProvider || data?.loteProveedor);
 
   if (type === 'OP') {
     const prod = formatDisplayName(data?.formulaName || data?.itemName || 'General');
@@ -138,7 +138,7 @@ const generateHTML = (order) => {
     productName = rawItemName.includes(' - ')
       ? rawItemName.split(' - ').slice(0, -1).join(' - ')  // quitar solo la parte final " - XL"
       : (data?.productName || data?.commercialName || rawItemName || 'Envasado');
-    batchInfo = data?.batchInternal || data?.targetBatch || 'S/D';
+    batchInfo = getRealBatchDisplay(data?.batchInternal || data?.targetBatch, data?.batchProvider || data?.loteProveedor);
     const isPote = data?.containerType === 'POTE' || rawItemName.includes('POTE');
     const isCunete = data?.containerType === 'CUNETE' || rawItemName.includes('CUÑETE') || rawItemName.includes('CUNETE');
     const unitSuffix = isCunete ? 'Kg (Cuñete)' : (isPote ? 'Kg (Pote)' : 'L');
@@ -630,7 +630,7 @@ export const printOrder = async (order) => {
   const html = generateHTML(order);
   const type = order?.type || 'ORDEN';
   const data = order?.data || {};
-  const batch = data?.batch || data?.batchInternal || data?.dispatchId || order?.id || '';
+  const batch = getRealBatchDisplay(data?.batch || data?.batchInternal || data?.dispatchId || order?.id, data?.batchProvider || data?.loteProveedor);
   const documentTitle = `H2O_${type}_${batch || 'Doc'}`;
   const whatsappText = generateOrderWhatsAppText(order);
   await executePrint(html, documentTitle, whatsappText);
@@ -646,7 +646,7 @@ export const generateTraceabilityHTML = (logs, query) => {
     const isNegative = Number(log.quantity) < 0;
     const qtyText = `${isNegative ? '' : '+'}${log.quantity} ${log.unit || 'Uds'}`;
     const dateText = log.formattedDate || log.dateObj?.toLocaleString() || '';
-    const lot = log.batchInternal || '-';
+    const lot = getRealBatchDisplay(log.batchInternal, log.loteProveedor || log.batchProvider) || '-';
     const client = log.clientName || log.company || '-';
     const actionName = (log.action || '').replace(/_/g, ' ');
     
@@ -841,7 +841,7 @@ export const generateStockHTML = ({ title, companyName, stockType, items, filter
     // Lotes formateados
     const lotesSummary = (item.lotes && item.lotes.length > 0)
       ? item.lotes.map(l => {
-          const lNum = l.batchInternal || 'S/D';
+          const lNum = getRealBatchDisplay(l.batchInternal, l.batchProvider || l.loteProveedor) || 'S/D';
           const lQty = Number(l.quantity) || 0;
           return `<span class="lot-pill"><strong>${lNum}</strong>: ${lQty.toFixed(2)} ${l.unit || item.unit || ''}</span>`;
         }).join(' ')

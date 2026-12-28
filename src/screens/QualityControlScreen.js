@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { db, auth } from '../config/firebase';
 import { collection, query, where, onSnapshot, updateDoc, doc, orderBy, limit, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
 import { ChevronLeft, CheckCircle, XCircle, Beaker, ClipboardCheck, AlertCircle, FileSignature, Database, Container, History, ListTodo, ChevronDown, ChevronUp, User, Search, X } from 'lucide-react-native';
-import { formatDisplayName } from '../config/constants';
+import { formatDisplayName, getRealBatchDisplay } from '../config/constants';
 
 const extractEffectiveDate = (item) => {
   if (!item) return new Date();
@@ -543,8 +543,17 @@ export default function QualityControlScreen({ navigation }) {
             </View>
             
             <View style={{alignItems: 'flex-end', flexShrink: 1, marginLeft: 8}}>
-               {item.batchInternal && item.batchInternal !== 'S/D' && <Text style={styles.logBatch} numberOfLines={2}>Lote Int: {item.batchInternal}</Text>}
-               {item.batchProvider && item.batchProvider !== 'S/D' && <Text style={[styles.logBatch, {marginTop: 4, backgroundColor: '#fef3c7', color: '#b45309'}]} numberOfLines={2}>Lote Prov: {item.batchProvider}</Text>}
+               {(() => {
+                 const dispBatch = getRealBatchDisplay(item.batchInternal, item.batchProvider);
+                 const rawProv = (item.batchProvider || '').trim();
+                 const showSeparateProv = rawProv && rawProv !== 'S/D' && rawProv !== 'N/A' && rawProv.toUpperCase() !== dispBatch.toUpperCase();
+                 return (
+                   <>
+                     {dispBatch && dispBatch !== 'S/D' && <Text style={styles.logBatch} numberOfLines={2}>Lote: {dispBatch}</Text>}
+                     {showSeparateProv && <Text style={[styles.logBatch, {marginTop: 4, backgroundColor: '#fef3c7', color: '#b45309'}]} numberOfLines={2}>Lote Prov: {rawProv}</Text>}
+                   </>
+                 );
+               })()}
             </View>
           </View>
           
@@ -578,7 +587,7 @@ export default function QualityControlScreen({ navigation }) {
                                 <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Fórmula: {ing.isGranel ? `${((ing.requiredKg || ing.required) || 0).toFixed(2)} Kg` : `${(ing.required || 0).toFixed(2)} Kg`}</Text>
                                 {ing.batchesToConsume && ing.batchesToConsume.length > 0 ? (
                                   <Text style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>
-                                    Lote(s): {ing.batchesToConsume.map(b => `Prov: ${b.batchProvider || 'S/D'} (Int: ${b.batchInternal || 'S/D'})`).join(' | ')}
+                                    Lote(s): {ing.batchesToConsume.map(b => getRealBatchDisplay(b.batchInternal, b.batchProvider)).join(' | ')}
                                   </Text>
                                 ) : (
                                   <Text style={{ fontSize: 11, color: '#475569', marginTop: 2 }}>Lote(s): S/L</Text>

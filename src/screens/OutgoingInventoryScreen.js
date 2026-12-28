@@ -10,6 +10,7 @@ import { collection, query, where, getDocs, onSnapshot } from 'firebase/firestor
 import { registerMovement, createOrder, updateOrderStatus } from '../services/logisticsService';
 import { ChevronLeft, Truck, Send, PackageMinus, MapPin, Hash, ClipboardType, Plus, ClipboardList, CheckSquare, CheckCircle2, Play, Droplet, ChevronDown, X, Printer, XCircle, Search, Share2 } from 'lucide-react-native';
 import { canCreateOrders } from '../config/permissions';
+import { getRealBatchDisplay } from '../config/constants';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
 
 const BIDON_CAPACITIES = ['1000', '20', '10', '5', '1', 'POTE 5KG', 'POTE 1KG', 'CUÑETE 50KG'];
@@ -418,7 +419,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
                 if (!orderSearchQuery.trim()) return true;
                 const q = orderSearchQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
                 const d = item.data || {};
-                const hay = `${d.itemName || ''} ${d.batchInternal || ''} ${d.clientName || ''} ${item.status || ''}`
+                const hay = `${d.itemName || ''} ${d.batchInternal || ''} ${d.batchProvider || ''} ${d.clientName || ''} ${item.status || ''}`
                   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
                 return hay.includes(q);
               })}
@@ -438,7 +439,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
                       <Text style={styles.statusText}>{item.status}</Text>
                     </View>
                   </View>
-                  <Text style={styles.orderCardSub}>Lote: {item.data.batchInternal}</Text>
+                  <Text style={styles.orderCardSub}>Lote: {getRealBatchDisplay(item.data.batchInternal, item.data.batchProvider)}</Text>
                   <Text style={styles.orderCardSub}>Cantidad: <Text style={{fontWeight: '700', color: '#ef4444'}}>{item.data.quantity} {item.data.unit}</Text></Text>
                 </TouchableOpacity>
               )}
@@ -526,10 +527,12 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
                   <Hash color="#94a3b8" size={18} style={styles.inputIcon} />
                   <View style={{ flex: 1 }}>
                   <Text style={{ fontSize: 14, color: formData.batchInternal ? '#0f172a' : '#94a3b8', fontWeight: '800' }}>
-                    {formData.batchInternal 
-                      ? `${formData.batchInternal} (${availableBatches.find(b => b.batchInternal === formData.batchInternal)?.quantity ?? '?'} disp.)`
-                      : (availableBatches.length === 0 ? 'Sin lotes disponibles' : 'Seleccionar Lote')
-                    }
+                    {(() => {
+                      if (!formData.batchInternal) return availableBatches.length === 0 ? 'Sin lotes disponibles' : 'Seleccionar Lote';
+                      const selB = availableBatches.find(b => b.batchInternal === formData.batchInternal);
+                      const dispBatch = getRealBatchDisplay(formData.batchInternal, selB?.batchProvider);
+                      return `${dispBatch} (${selB?.quantity ?? '?'} disp.)`;
+                    })()}
                   </Text>
                   </View>
                   <ChevronDown color="#94a3b8" size={20} />
@@ -627,10 +630,10 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.modalItemText, formData.batchInternal === item.batchInternal && styles.modalItemTextActive]}>
-                      {item.batchInternal}
+                      {getRealBatchDisplay(item.batchInternal, item.batchProvider)}
                     </Text>
                     <Text style={{ fontSize: 12, color: formData.batchInternal === item.batchInternal ? '#93c5fd' : '#64748b', marginTop: 2 }}>
-                      Stock disponible: <Text style={{ fontWeight: '800' }}>{item.quantity} Uds</Text>{item.batchProvider && item.batchProvider !== 'S/D' ? `  •  Prov: ${item.batchProvider}` : ''}
+                      Stock disponible: <Text style={{ fontWeight: '800' }}>{item.quantity} Uds</Text>
                     </Text>
                   </View>
                   {formData.batchInternal === item.batchInternal && <CheckCircle2 color="#1e3a8a" size={20} />}
@@ -650,7 +653,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
             </TouchableOpacity>
             <View style={{alignItems: 'center'}}>
               <Text style={styles.headerTitle}>Detalle de OD</Text>
-              <Text style={styles.headerSub}>{selectedOrder?.data?.batchInternal}</Text>
+              <Text style={styles.headerSub}>{getRealBatchDisplay(selectedOrder?.data?.batchInternal, selectedOrder?.data?.batchProvider)}</Text>
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <TouchableOpacity onPress={() => selectedOrder && shareOrderWhatsApp(selectedOrder)} style={{ paddingHorizontal: 10, paddingVertical: 8, backgroundColor: '#16a34a', borderRadius: 8, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -669,7 +672,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
                  <Text style={styles.statusText}>{selectedOrder?.status}</Text>
               </View>
               <Text style={{fontSize: 14, color: '#475569', marginBottom: 5}}>Cantidad: <Text style={{fontWeight: '800', color: '#0f172a'}}>{selectedOrder?.data?.quantity} {selectedOrder?.data?.unit}</Text></Text>
-              <Text style={{fontSize: 14, color: '#475569', marginBottom: 15}}>Lote de Origen: <Text style={{fontWeight: '800', color: '#0f172a'}}>{selectedOrder?.data?.batchInternal}</Text></Text>
+              <Text style={{fontSize: 14, color: '#475569', marginBottom: 15}}>Lote de Origen: <Text style={{fontWeight: '800', color: '#0f172a'}}>{getRealBatchDisplay(selectedOrder?.data?.batchInternal, selectedOrder?.data?.batchProvider)}</Text></Text>
               
               <Text style={{fontSize: 14, fontWeight: '800', color: '#334155', marginBottom: 10, textTransform: 'uppercase'}}>Datos de Envío</Text>
               <View style={{backgroundColor: '#f1f5f9', padding: 10, borderRadius: 8, marginBottom: 8}}>

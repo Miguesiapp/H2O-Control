@@ -139,8 +139,8 @@ export default function IncomingInventoryScreen({ navigation, route }) {
       
       let batchInternal = '';
       if (isMP) {
-        const now = new Date();
-        batchInternal = `H2O-MAN-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const realProviderBatch = formData.batchProvider.trim().toUpperCase();
+        batchInternal = realProviderBatch || generateBatchId();
       } else {
         batchInternal = generateBatchId();
       }
