@@ -163,32 +163,68 @@ export default function HistoryScreen({ navigation }) {
   };
 
   useEffect(() => {
-    // Escucha en tiempo real de la colección AuditLog
-    const q = query(collection(db, 'AuditLog'), orderBy('timestamp', 'desc'), limit(600)); // Ampliamos límite para ver más meses e insumos
-    
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const logDocs = snapshot.docs.map(doc => {
-        const data = doc.data();
-        const dateObj = data.timestamp?.toDate ? data.timestamp.toDate() : new Date();
-        const monthYear = dateObj.toLocaleString('es-ES', { month: 'long', year: 'numeric' }).toUpperCase();
-        
-        return {
-          id: doc.id,
-          ...data,
-          dateObj,
-          monthYear,
-          // Manejo seguro de fechas de Firestore
-          formattedDate: dateObj.toLocaleString()
-        };
+    let isMounted = true;
+
+    const mapDoc = (docSnap) => {
+      const data = docSnap.data();
+      const dateObj = data.timestamp?.toDate ? data.timestamp.toDate() : new Date();
+      const monthYear = dateObj.toLocaleString('es-ES', { month: 'long', year: 'numeric' }).toUpperCase();
+      const monthSortKey = dateObj.getFullYear() * 12 + dateObj.getMonth();
+
+      return {
+        id: docSnap.id,
+        ...data,
+        dateObj,
+        monthYear,
+        monthSortKey,
+        formattedDate: dateObj.toLocaleString()
+      };
+    };
+
+    // 1. Cargar TODO el historial histórico (sin límite artificial de 600 que cortaba meses anteriores)
+    const loadFullHistory = async () => {
+      try {
+        const qAll = query(collection(db, 'AuditLog'), orderBy('timestamp', 'desc'));
+        const snapAll = await getDocs(qAll);
+        if (!isMounted) return;
+        const allDocs = snapAll.docs.map(mapDoc);
+        setHistory(prev => {
+          // Mezclar con cualquier evento en tiempo real que haya llegado antes
+          const byId = new Map();
+          allDocs.forEach(d => byId.set(d.id, d));
+          prev.forEach(d => { if (!byId.has(d.id)) byId.set(d.id, d); });
+          return [...byId.values()].sort((a, b) => b.dateObj.getTime() - a.dateObj.getTime());
+        });
+      } catch (error) {
+        console.error("Error al traer historial completo de auditoría:", error);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    loadFullHistory();
+
+    // 2. Listener ligero en tiempo real para los últimos 50 movimientos nuevos
+    const qRecent = query(collection(db, 'AuditLog'), orderBy('timestamp', 'desc'), limit(50));
+    const unsubscribe = onSnapshot(qRecent, (snapshot) => {
+      if (!isMounted) return;
+      const recentDocs = snapshot.docs.map(mapDoc);
+      setHistory(prev => {
+        const byId = new Map();
+        prev.forEach(d => byId.set(d.id, d));
+        recentDocs.forEach(d => byId.set(d.id, d));
+        return [...byId.values()].sort((a, b) => b.dateObj.getTime() - a.dateObj.getTime());
       });
-      setHistory(logDocs);
       setLoading(false);
     }, (error) => {
-      console.error("Error al traer historial de auditoría:", error);
-      setLoading(false);
+      console.error("Error en listener de historial reciente:", error);
+      if (isMounted) setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
   }, []);
 
   // Función MOTOR DE COLORES sincronizada con nuestro sistema
@@ -247,29 +283,32 @@ export default function HistoryScreen({ navigation }) {
       const q = searchQuery.toLowerCase().trim();
       const name = (formatDisplayName(item.itemName) || '').toLowerCase();
       const batch = (item.batchInternal || '').toLowerCase();
+      const batchProv = (item.loteProveedor || item.batchProvider || '').toLowerCase();
       const company = (item.company || '').toLowerCase();
       const client = (item.clientName || '').toLowerCase();
       const action = (item.action || '').toLowerCase();
       const details = (item.details || '').toLowerCase();
-      if (!name.includes(q) && !batch.includes(q) && !company.includes(q) && !client.includes(q) && !action.includes(q) && !details.includes(q)) return false;
+      if (!name.includes(q) && !batch.includes(q) && !batchProv.includes(q) && !company.includes(q) && !client.includes(q) && !action.includes(q) && !details.includes(q)) return false;
     }
     
     return true;
   });
 
-  // AGRUPACIÓN POR MES
+  // AGRUPACIÓN POR MES (orden cronológico estricto del más reciente al más antiguo)
   const groupedData = filteredHistory.reduce((acc, item) => {
     if (!acc[item.monthYear]) {
-      acc[item.monthYear] = [];
+      acc[item.monthYear] = { sortKey: item.monthSortKey || 0, items: [] };
     }
-    acc[item.monthYear].push(item);
+    acc[item.monthYear].items.push(item);
     return acc;
   }, {});
 
-  const sections = Object.keys(groupedData).map(key => ({
-    title: key,
-    data: groupedData[key]
-  }));
+  const sections = Object.keys(groupedData)
+    .sort((a, b) => groupedData[b].sortKey - groupedData[a].sortKey)
+    .map(key => ({
+      title: key,
+      data: groupedData[key].items
+    }));
 
   // Expandir automáticamente el primer mes al cargar si no hay nada expandido
   useEffect(() => {

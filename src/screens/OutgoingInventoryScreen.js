@@ -12,6 +12,7 @@ import { ChevronLeft, Truck, Send, PackageMinus, MapPin, Hash, ClipboardType, Pl
 import { canCreateOrders } from '../config/permissions';
 import { getRealBatchDisplay } from '../config/constants';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
+import OrdersMonthlyList from '../components/OrdersMonthlyList';
 
 const BIDON_CAPACITIES = ['1000', '20', '10', '5', '1', 'POTE 5KG', 'POTE 1KG', 'CUÑETE 50KG'];
 const BIDON_LABELS = { '1000': '1000L (Contenedor)', '20': '20L', '10': '10L', '5': '5L', '1': '1L', 'POTE 5KG': 'Pote 5Kg', 'POTE 1KG': 'Pote 1Kg', 'CUÑETE 50KG': 'Cuñete 50Kg' };
@@ -380,7 +381,7 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
       </View>
 
       {viewMode === 'LIST' ? (
-        <View style={styles.container}>
+        <View style={[styles.container, { flex: 1 }]}>
           {canCreateOrders(auth.currentUser?.email) && (
             <TouchableOpacity style={[styles.newOrderBtn, { backgroundColor: '#ef4444' }]} onPress={() => setViewMode('CREATE')}>
               <Plus color="#fff" size={20} />
@@ -388,8 +389,6 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
             </TouchableOpacity>
           )}
           
-          <Text style={styles.sectionTitle}>Órdenes Recientes</Text>
-
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 12, marginBottom: 14 }}>
             <Search color="#94a3b8" size={18} />
             <TextInput
@@ -408,14 +407,9 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
           
           {loadingOrders ? (
             <ActivityIndicator color="#ef4444" style={{ marginTop: 40 }} />
-          ) : orders.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <ClipboardList color="#cbd5e1" size={48} />
-              <Text style={styles.emptyText}>No hay órdenes de despacho registradas.</Text>
-            </View>
           ) : (
-            <FlatList maximumZoomScale={1} 
-              data={orders.filter(item => {
+            <OrdersMonthlyList
+              orders={orders.filter(item => {
                 if (!orderSearchQuery.trim()) return true;
                 const q = orderSearchQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
                 const d = item.data || {};
@@ -423,9 +417,10 @@ export default function OutgoingInventoryScreen({ route, navigation }) {
                   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
                 return hay.includes(q);
               })}
-              keyExtractor={item => item.id}
-              showsVerticalScrollIndicator={false}
-              renderItem={({item}) => (
+              searchQuery={orderSearchQuery}
+              emptyText="No hay órdenes de despacho registradas."
+              accentColor="#ef4444"
+              renderOrderCard={(item) => (
                 <TouchableOpacity 
                   style={styles.orderCard}
                   onPress={() => {

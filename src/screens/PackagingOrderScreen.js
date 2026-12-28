@@ -9,6 +9,7 @@ import { collection, query, where, getDocs, onSnapshot, serverTimestamp, doc, up
 import { registerMovement, createOrder, updateOrderStatus, checkTotalStock, matchesFuzzyItem } from '../services/logisticsService'; 
 import { ChevronLeft, Container, Save, CheckCircle2, FlaskConical, AlertCircle, Box, Droplet, Building2, Tag, Plus, ClipboardList, Play, CheckSquare, XCircle, ChevronDown, ChevronUp, Printer, ShieldAlert, FileText, X, Search, Share2 } from 'lucide-react-native';
 import AutocompleteInput from '../components/AutocompleteInput';
+import OrdersMonthlyList from '../components/OrdersMonthlyList';
 import { EQUIVALENCIES_MAP, getBaseLabelName, PRODUCTS_FINAL_LIST, CAJA_BRANDS, BIDON_BRANDS, getCommercialNamesForGranel, getCapacityKeywords, getLabelKeywords, splitSynonyms, formatDisplayName } from '../config/constants';
 import { canCreateOrders, canChangeStatus } from '../config/permissions';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
@@ -237,7 +238,8 @@ export default function PackagingOrderScreen({ route, navigation }) {
       // Variables de Búsqueda Generalizada (Fuzzy) para usarse después en la deducción
       // BIDONES Y ETIQUETAS usan litros o cc con variantes
       const capacityKeywords = getCapacityKeywords(presentation);
-      const fuzzyBidon = ['BIDON', capacityKeywords, formData.brandBidon];
+      const bidonBrandKeywords = formData.brandBidon === 'WATERDAY' ? ['WATERDAY', 'WATER DAY'] : formData.brandBidon;
+      const fuzzyBidon = ['BIDON', capacityKeywords, bidonBrandKeywords];
       
       // CAJAS usan formato multiplicador y litros como fallback
       const boxKeywords = presentation === 5
@@ -639,8 +641,10 @@ export default function PackagingOrderScreen({ route, navigation }) {
 
           // A) DEVOLVER BIDONES
           const capacityKeywords = getCapacityKeywords(presentation);
-          const fuzzyBidon = ['BIDON', capacityKeywords, orderData.brandBidon || 'H2O'];
-          const fallbackBidonName = `BIDON ${presentation}L ${orderData.brandBidon || 'H2O'}`;
+          const brandForReturn = orderData.brandBidon || 'H2O';
+          const bidonBrandKeywords = brandForReturn === 'WATERDAY' ? ['WATERDAY', 'WATER DAY'] : brandForReturn;
+          const fuzzyBidon = ['BIDON', capacityKeywords, bidonBrandKeywords];
+          const fallbackBidonName = `BIDON ${presentation}L ${brandForReturn}`;
 
           await returnInsumoStock('STOCK_CENTRAL_INSUMOS', fuzzyBidon, unitsToReturn, fallbackBidonName, currentUser, batchId, 'Bidones');
 
@@ -732,7 +736,7 @@ export default function PackagingOrderScreen({ route, navigation }) {
       </View>
 
       {viewMode === 'LIST' ? (
-        <View style={styles.container}>
+        <View style={[styles.container, { flex: 1 }]}>
           {canCreateOrders(auth.currentUser?.email) && (
             <TouchableOpacity style={styles.newOrderBtn} onPress={() => setViewMode('CREATE')}>
               <Plus color="#fff" size={20} />
@@ -740,8 +744,6 @@ export default function PackagingOrderScreen({ route, navigation }) {
             </TouchableOpacity>
           )}
           
-          <Text style={styles.sectionTitle}>Órdenes Recientes</Text>
-
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 12, marginBottom: 14 }}>
             <Search color="#94a3b8" size={18} />
             <TextInput
@@ -760,14 +762,9 @@ export default function PackagingOrderScreen({ route, navigation }) {
           
           {loadingOrders ? (
             <ActivityIndicator color="#3b82f6" style={{ marginTop: 40 }} />
-          ) : orders.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <ClipboardList color="#cbd5e1" size={48} />
-              <Text style={styles.emptyText}>No hay órdenes de envasado registradas.</Text>
-            </View>
           ) : (
-            <FlatList maximumZoomScale={1} 
-              data={orders.filter(item => {
+            <OrdersMonthlyList
+              orders={orders.filter(item => {
                 if (!orderSearchQuery.trim()) return true;
                 const q = orderSearchQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
                 const d = item.data || {};
@@ -775,9 +772,10 @@ export default function PackagingOrderScreen({ route, navigation }) {
                   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
                 return hay.includes(q);
               })}
-              keyExtractor={item => item.id}
-              showsVerticalScrollIndicator={false}
-              renderItem={({item}) => (
+              searchQuery={orderSearchQuery}
+              emptyText="No hay órdenes de envasado registradas."
+              accentColor="#3b82f6"
+              renderOrderCard={(item) => (
                 <TouchableOpacity 
                   style={styles.orderCard}
                   onPress={() => {

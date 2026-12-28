@@ -509,7 +509,7 @@ export const BIDON_CAPACITIES = ['20', '10', '5', '1'];
 export const POTE_CAPACITIES = ['5KG', '1KG'];
 export const CAJA_FORMATS = ['x5', 'x4', 'x12', 'x1'];
 
-export const BIDON_BRANDS = ['H2O', 'AGROCUBE', 'ALIANZA', 'AGROFONTEZUELA', 'AZUL', 'NEUTRO'];
+export const BIDON_BRANDS = ['H2O', 'WATERDAY', 'AGROCUBE', 'ALIANZA', 'AGROFONTEZUELA', 'AZUL', 'NEUTRO'];
 export const POTE_BRANDS = ['H2O', 'GENERICO', 'NEUTRO', 'BLANCO', 'AGROCUBE', 'ALIANZA'];
 export const CAJA_BRANDS = ['H2O CON LOGO', 'H2O SIN LOGO', 'AGROCUBE', 'AGROFONTEZUELA', 'GENERICAS', 'BIOACKER', 'NEUTRO', 'SIN CAJAS'];
 

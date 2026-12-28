@@ -10,6 +10,7 @@ import { collection, query, where, getDocs, onSnapshot, serverTimestamp } from '
 import { registerMovement, createOrder, updateOrderStatus, checkTotalStock } from '../services/logisticsService';
 import { ChevronLeft, Container, Save, CheckCircle2, FlaskConical, AlertCircle, Box, Droplet, Building2, Tag, Plus, ClipboardList, Play, CheckSquare, XCircle, ChevronDown, ChevronUp, Printer, Search, PackageOpen, X, Share2 } from 'lucide-react-native';
 import AutocompleteInput from '../components/AutocompleteInput';
+import OrdersMonthlyList from '../components/OrdersMonthlyList';
 import { EQUIVALENCIES_MAP, getBaseLabelName, PRODUCTS_FINAL_LIST, CAJA_BRANDS, BIDON_BRANDS, POTE_BRANDS, POTE_CAPACITIES, RAW_MATERIALS_LIST, getCapacityKeywords, getLabelKeywords, splitSynonyms, formatDisplayName, getRealBatchDisplay } from '../config/constants';
 import { canCreateOrders } from '../config/permissions';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
@@ -430,8 +431,9 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
         envaseStock = await checkTotalStock('STOCK_CENTRAL_INSUMOS', fuzzyEnvase);
       } else {
         const capacityKeywords = getCapacityKeywords(presentation);
-        fuzzyEnvase = ['BIDON', capacityKeywords, formData.brandBidon];
-        envaseNameLabel = `Bidones ${presentation}L`;
+        const bidonBrandKeywords = formData.brandBidon === 'WATERDAY' ? ['WATERDAY', 'WATER DAY'] : formData.brandBidon;
+        fuzzyEnvase = ['BIDON', capacityKeywords, bidonBrandKeywords];
+        envaseNameLabel = `Bidones ${presentation}L (${formData.brandBidon})`;
         envaseStock = await checkTotalStock('STOCK_CENTRAL_INSUMOS', fuzzyEnvase);
       }
 
@@ -719,7 +721,8 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
             } else {
               const capacityKeywords = getCapacityKeywords(presentation);
               const brandBidon = orderData.brandBidon || 'H2O';
-              const fuzzyBidon = ['BIDON', capacityKeywords, brandBidon];
+              const bidonBrandKeywords = brandBidon === 'WATERDAY' ? ['WATERDAY', 'WATER DAY'] : brandBidon;
+              const fuzzyBidon = ['BIDON', capacityKeywords, bidonBrandKeywords];
               await registerMovement(currentUser, 'DEVOLUCION_RECHAZO_OEM', 'STOCK_CENTRAL_INSUMOS', {
                 itemName: fuzzyBidon,
                 fallbackName: `BIDON ${presentation}L ${brandBidon}`,
@@ -833,15 +836,13 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
       </View>
 
       {viewMode === 'LIST' ? (
-        <View style={styles.container}>
+        <View style={[styles.container, { flex: 1 }]}>
           {canCreateOrders(auth.currentUser?.email) && (
             <TouchableOpacity style={styles.newOrderBtn} onPress={() => setViewMode('CREATE')}>
               <Plus color="#fff" size={20} />
               <Text style={styles.newOrderBtnText}>NUEVA OED</Text>
             </TouchableOpacity>
           )}
-
-          <Text style={styles.sectionTitle}>Órdenes Recientes</Text>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 12, marginBottom: 14 }}>
             <Search color="#94a3b8" size={18} />
@@ -861,14 +862,9 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
 
           {loadingOrders ? (
             <ActivityIndicator color="#3b82f6" style={{ marginTop: 40 }} />
-          ) : orders.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <ClipboardList color="#cbd5e1" size={48} />
-              <Text style={styles.emptyText}>No hay órdenes de envasado registradas.</Text>
-            </View>
           ) : (
-            <FlatList maximumZoomScale={1}
-              data={orders.filter(item => {
+            <OrdersMonthlyList
+              orders={orders.filter(item => {
                 if (!orderSearchQuery.trim()) return true;
                 const q = orderSearchQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
                 const d = item.data || {};
@@ -876,9 +872,10 @@ export default function DirectPackagingOrderScreen({ route, navigation }) {
                   .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
                 return hay.includes(q);
               })}
-              keyExtractor={item => item.id}
-              showsVerticalScrollIndicator={false}
-              renderItem={({ item }) => (
+              searchQuery={orderSearchQuery}
+              emptyText="No hay órdenes de envasado directo registradas."
+              accentColor="#3b82f6"
+              renderOrderCard={(item) => (
                 <TouchableOpacity
                   style={styles.orderCard}
                   onPress={() => {

@@ -15,6 +15,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { printBatchLabels } from '../services/labelService';
 import { printOrder, shareOrderWhatsApp } from '../services/printService';
 import AutocompleteInput from '../components/AutocompleteInput';
+import OrdersMonthlyList from '../components/OrdersMonthlyList';
 import { EQUIVALENCIES } from '../services/formulaService';
 import { PRODUCTS_MADRE_LIST, generateBatchId, RAW_MATERIALS_LIST, formatDisplayName } from '../config/constants';
 import { canCreateOrders } from '../config/permissions';
@@ -973,7 +974,7 @@ export default function ProductionOrderScreen({ route, navigation }) {
       </View>
 
       {viewMode === 'LIST' ? (
-        <View style={styles.container}>
+        <View style={[styles.container, { flex: 1 }]}>
           {canCreateOrders(auth.currentUser?.email) && (
             <TouchableOpacity style={styles.newOrderBtn} onPress={() => setViewMode('CREATE')}>
               <Plus color="#fff" size={20} />
@@ -981,8 +982,6 @@ export default function ProductionOrderScreen({ route, navigation }) {
             </TouchableOpacity>
           )}
           
-          <Text style={styles.sectionTitle}>Órdenes Recientes</Text>
-
           <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', paddingHorizontal: 12, marginBottom: 14 }}>
             <Search color="#94a3b8" size={18} />
             <TextInput
@@ -1001,14 +1000,9 @@ export default function ProductionOrderScreen({ route, navigation }) {
           
           {loadingOrders ? (
             <ActivityIndicator color="#3b82f6" style={{ marginTop: 40 }} />
-          ) : orders.length === 0 ? (
-            <View style={styles.emptyBox}>
-              <ClipboardList color="#cbd5e1" size={48} />
-              <Text style={styles.emptyText}>No hay órdenes de producción registradas.</Text>
-            </View>
           ) : (
-            <FlatList 
-              data={orders.filter(item => {
+            <OrdersMonthlyList
+              orders={orders.filter(item => {
                 if (!orderSearchQuery.trim()) return true;
                 const q = normalizeString(orderSearchQuery);
                 const d = item.data || {};
@@ -1018,9 +1012,10 @@ export default function ProductionOrderScreen({ route, navigation }) {
                        normalizeString(item.status || '').includes(q) ||
                        normalizeString(String(d.quantity || '')).includes(q);
               })}
-              keyExtractor={item => item.id}
-              showsVerticalScrollIndicator={false}
-              renderItem={({item}) => (
+              searchQuery={orderSearchQuery}
+              emptyText="No hay órdenes de producción registradas."
+              accentColor="#2563eb"
+              renderOrderCard={(item) => (
                 <TouchableOpacity 
                   style={styles.orderCard}
                   onPress={() => {
