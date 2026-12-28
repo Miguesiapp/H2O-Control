@@ -27,31 +27,38 @@ export default function AddFormulaScreen({ route, navigation }) {
   const [dynamicProducts, setDynamicProducts] = useState([]);
 
   useEffect(() => {
-    import('firebase/firestore').then(({ onSnapshot, collection }) => {
-      let currentMats = [];
-      
-      const unsubCustom = onSnapshot(collection(db, "Custom_Materials"), (snapshot) => {
+    const unsubCustom = onSnapshot(
+      collection(db, "Custom_Materials"),
+      (snapshot) => {
         const mats = [];
-        snapshot.forEach(doc => {
-          if (doc.data().name) mats.push(doc.data().name.trim().toUpperCase());
+        snapshot.forEach(docSnap => {
+          if (docSnap.data().name) mats.push(docSnap.data().name.trim().toUpperCase());
         });
-        currentMats = [...mats];
-        setCustomMaterials([...new Set(currentMats)]);
-      });
+        setCustomMaterials([...new Set(mats)]);
+      },
+      (error) => {
+        console.error("Error en listener Custom_Materials:", error);
+      }
+    );
 
-      const unsubFormulas = onSnapshot(collection(db, "Formulas_Maestras"), (snapshot) => {
+    const unsubFormulas = onSnapshot(
+      collection(db, "Formulas_Maestras"),
+      (snapshot) => {
         const prods = [];
-        snapshot.forEach(doc => {
-          if (doc.data().productName) prods.push(doc.data().productName.trim().toUpperCase());
+        snapshot.forEach(docSnap => {
+          if (docSnap.data().productName) prods.push(docSnap.data().productName.trim().toUpperCase());
         });
         setDynamicProducts([...new Set(prods)]);
-      });
+      },
+      (error) => {
+        console.error("Error en listener Formulas_Maestras:", error);
+      }
+    );
 
-      return () => {
-        unsubCustom();
-        unsubFormulas();
-      };
-    });
+    return () => {
+      unsubCustom();
+      unsubFormulas();
+    };
   }, []);
 
   const mergedMaterialsList = [...new Set([...RAW_MATERIALS_LIST, ...customMaterials])].sort();

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView,
-  ActivityIndicator, Alert, TextInput, Modal, StatusBar, Linking
+  ActivityIndicator, Alert, TextInput, Modal, StatusBar, Linking, Platform
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Circle, Path, G, Text as SvgText } from "react-native-svg";
@@ -51,11 +51,26 @@ export default function EIGPanelScreen({ navigation }) {
   const userEmail = auth.currentUser?.email;
 
   useEffect(() => {
-    const q = query(collection(db, "EIG_Documents"), orderBy("updatedAt", "desc"));
-    const unsub = onSnapshot(q, (snap) => {
-      setDocs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-      setLoading(false);
-    });
+    const q = query(collection(db, "EIG_Documents"));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map(d => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => {
+            const ta = a.updatedAt?.toMillis ? a.updatedAt.toMillis() : 0;
+            const tb = b.updatedAt?.toMillis ? b.updatedAt.toMillis() : 0;
+            return tb - ta;
+          });
+        setDocs(list);
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Error en listener EIG_Documents:", error);
+        setLoading(false);
+        Toast.show({ type: "error", text1: "Error", text2: "No se pudieron cargar los documentos EIG." });
+      }
+    );
     return () => unsub();
   }, []);
 
@@ -113,16 +128,26 @@ export default function EIGPanelScreen({ navigation }) {
   };
 
   const handleDelete = (item) => {
-    Alert.alert("Eliminar", "Esta accion no se puede deshacer.", [
-      { text: "Cancelar", style: "cancel" },
-      { text: "Eliminar", style: "destructive", onPress: async () => {
-        try {
-          if (item.pdfUrl) { try { await deleteObject(ref(storage, item.pdfUrl)); } catch (_) {} }
-          await deleteDoc(doc(db, "EIG_Documents", item.id));
-          Toast.show({ type: "success", text1: "Eliminado" });
-        } catch (e) { Alert.alert("Error", "No se pudo eliminar."); }
-      }}
-    ]);
+    const performDelete = async () => {
+      try {
+        if (item.pdfUrl) { try { await deleteObject(ref(storage, item.pdfUrl)); } catch (_) {} }
+        await deleteDoc(doc(db, "EIG_Documents", item.id));
+        Toast.show({ type: "success", text1: "Eliminado" });
+      } catch (e) {
+        Toast.show({ type: "error", text1: "Error", text2: "No se pudo eliminar." });
+      }
+    };
+
+    if (Platform.OS === "web") {
+      if (window.confirm("¿Seguro que deseas eliminar este documento? Esta acción no se puede deshacer.")) {
+        performDelete();
+      }
+    } else {
+      Alert.alert("Eliminar", "Esta accion no se puede deshacer.", [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Eliminar", style: "destructive", onPress: performDelete }
+      ]);
+    }
   };
 
   const listForSection = (key) => {
